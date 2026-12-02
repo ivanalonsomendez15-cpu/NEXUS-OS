@@ -72,7 +72,7 @@ Add-Command 'repair' 'Check system integrity after confirmation; no forced chang
 Add-Command 'autofix' 'Run diagnosis and offer targeted confirmed repairs' 'Ejecutar diagnostico y ofrecer reparaciones dirigidas confirmadas' 'Repair' { Invoke-NexusAuto; Invoke-NexusFix }
 Add-Command 'ultimate' 'Run integrated extended diagnostics' 'Ejecutar diagnostico integrado ampliado' 'Smart' { Invoke-NexusAuto; Show-NexusChannels; Show-NexusCrashes; Show-NexusTop }
 Add-Command 'clean' 'Measure local temporary storage without deleting files' 'Medir almacenamiento temporal local sin borrar archivos' 'Performance' { Show-NexusTemp }
-Add-Command 'rollback' 'Explain which operations are reversible in this version' 'Explicar operaciones reversibles en esta version' 'Repair' { Paint 'Only DNS cache may have been cleared; it regenerates automatically. No persistent settings changed / Solo se pudo vaciar la cache DNS; se regenera. No se modifican ajustes persistentes.' }
+Add-Command 'rollback' 'Explain which operations are reversible in this version' 'Explicar operaciones reversibles en esta version' 'Repair' { Paint 'Use powerundo to restore the previous power plan. DNS cache regenerates; SFC/DISM repairs are not automatically reversible. / Usa powerundo para restaurar el plan anterior. La cache DNS se regenera; SFC/DISM no se deshacen automaticamente.' }
 Add-Command 'security' 'Summarize firewall and Defender status without disabling protection' 'Resumir cortafuegos y Defender sin desactivar proteccion' 'Security' { Show-NexusSecurity }
 Add-Command 'netmap' 'Draw local PC to gateway to public test endpoint status' 'Dibujar estado PC a puerta de enlace a destino publico de prueba' 'WiFi' { Show-NexusTopology }
 Add-Command 'remote' 'Explain authorized remote support options without opening access' 'Explicar asistencia remota autorizada sin abrir accesos' 'Security' { Paint 'Use Windows Quick Assist with explicit consent or managed IT tools. No remote access is enabled / Usa Asistencia rapida con consentimiento o herramientas de TI. No se habilita acceso remoto.' }
@@ -84,6 +84,15 @@ Add-Command 'rtt' 'Measure gateway latency statistics' 'Medir estadisticas de la
 Add-Command 'loss' 'Measure public test endpoint packet loss' 'Medir perdidas hacia destino publico de prueba' 'WiFi' { Measure-NexusPing '1.1.1.1' 15 | Format-List }
 Add-Command 'soundfx' 'Toggle optional startup and command confirmation sound' 'Alternar sonido opcional de arranque y confirmacion' 'Core' { $script:sound=-not $script:sound; Paint ('Sound / Sonido: '+$script:sound) }
 Add-Command 'audit' 'Check command catalog uniqueness and module registrations' 'Comprobar unicidad del catalogo y registro de modulos' 'Core' { Paint ('Entries / Entradas: '+$script:catalog.Count); Paint ('Unique / Unicas: '+$script:lookup.Count); Paint ('Advanced / Avanzadas: '+$script:advancedCount) }
+Add-Command 'poweropt' 'Select an existing power plan with confirmation and save previous plan' 'Seleccionar plan de energia existente con confirmacion y guardar el anterior' 'Performance' { Invoke-NexusPower }
+Add-Command 'powerundo' 'Restore previous power plan during this session' 'Restaurar plan de energia anterior durante esta sesion' 'Repair' { Undo-NexusPower }
+Add-Command 'sfcfix' 'Repair Windows protected files with explicit administrator consent' 'Reparar archivos protegidos de Windows con consentimiento de administrador' 'Repair' { Invoke-NexusWindowsRepair 'sfc' }
+Add-Command 'imagecheck' 'Check Windows component store health without repairing it' 'Comprobar salud del almacen de componentes de Windows sin repararlo' 'Repair' { Invoke-NexusWindowsRepair 'check' }
+Add-Command 'imagefix' 'Repair Windows component store with explicit administrator consent' 'Reparar almacen de componentes de Windows con consentimiento de administrador' 'Repair' { Invoke-NexusWindowsRepair 'dism' }
+Add-Command 'gpulive' 'Sample actual Windows GPU engine utilization when available' 'Muestrear uso real de motores GPU si Windows lo ofrece' 'Performance' { Show-NexusGpu }
+Add-Command 'nettrend' 'Monitor gateway and public latency across five windows' 'Supervisar latencia de puerta de enlace e Internet en cinco intervalos' 'WiFi' { for($i=1;$i -le 5;$i++){Paint ('Window / Intervalo '+$i); Show-NexusStability 3} }
+Add-Command 'disktrend' 'Measure live disk read and write throughput' 'Medir lectura y escritura de disco en directo' 'Performance' { Show-NexusDiskTrend }
+Add-Command 'hash' 'Calculate SHA256 of a user-selected local file' 'Calcular SHA256 de un archivo local seleccionado' 'Security' { $f=Read-Host 'Local file path / Ruta local'; if(Test-Path -LiteralPath $f -PathType Leaf){Get-FileHash -LiteralPath $f -Algorithm SHA256|Format-List}else{Paint 'File not found / Archivo no encontrado' Yellow} }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -588,7 +597,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=62
+$script:advancedCount=71
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -836,7 +845,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.0 | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 562 -or $script:lookup.Count -ne 562){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 571 -or $script:lookup.Count -ne 571){throw 'Catalog integrity error'}
     while($true){
         $line=Read-Nexus
         if($null -eq $line){break}
@@ -860,7 +869,7 @@ try {
         Write-Host ''
         try {
             if($e.Class){Invoke-Field $e | Out-Host}
-            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.0 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Diagnostics; DNS cache cleanup requires consent. Hardware support varies. / Diagnostico; vaciar cache DNS requiere permiso. Compatibilidad variable.'}
+            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.0 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Diagnostics; changes require consent. Hardware support varies. / Diagnostico; los cambios requieren permiso. Compatibilidad variable.'}
             elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
             elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
             elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
@@ -1044,6 +1053,259 @@ function Save-NexusReport($kind){
     $file=Join-Path $folder ('NEXUS-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.json')
     $data|ConvertTo-Json -Depth 6|Set-Content -LiteralPath $file -Encoding UTF8
     Paint ('Saved / Guardado: '+$file)
+}
+
+
+$script:previousPower=$null
+$script:powerChanged=$null
+function Get-NexusActivePower {
+    $out=@(powercfg.exe /getactivescheme)
+    $found=[regex]::Match(($out -join ' '),'(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b')
+    if($found.Success){return $found.Value}
+    return ''
+}
+function Invoke-NexusPower {
+    $active=Get-NexusActivePower
+    if(!$active){Paint 'Cannot determine current plan / No se identifica plan actual' Yellow;return}
+    $list=@(powercfg.exe /list)
+    $plans=@(foreach($line in $list){
+        $m=[regex]::Match($line,'(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b')
+        if($m.Success){[pscustomobject]@{Id=$m.Value;Text=$line.Trim()}}
+    })
+    for($i=0;$i -lt $plans.Count;$i++){Write-Host (($i+1).ToString()+'. '+$plans[$i].Text)}
+    $choice=Read-Host 'Choose existing plan number / Numero de plan existente'
+    if($choice -notmatch '^\d{1,2} {
+    $builder=New-Object System.Text.StringBuilder
+    for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
+    $builder.ToString()
+}
+function Console-Ready {
+    try { return (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and [Console]::WindowWidth -ge 35 -and [Console]::WindowHeight -ge 13) } catch {return $false}
+}
+function Write-At($x,$y,$value,$color) {
+    try {
+        $top=[Console]::WindowTop
+        $left=[Console]::WindowLeft
+        $max=[Math]::Max(0,[Console]::WindowWidth-$x-1)
+        if($y -ge [Console]::WindowHeight -or $max -eq 0){return}
+        [Console]::SetCursorPosition($left+$x,$top+$y)
+        [Console]::ForegroundColor=$color
+        $str=[string]$value
+        if($str.Length -gt $max){$str=$str.Substring(0,$max)}
+        [Console]::Write($str.PadRight($max))
+    }catch{}
+}
+function Animate-Rain($full=$false) {
+    if(!(Console-Ready)){Paint 'Matrix animation unavailable in this console.';return}
+    Clear-Host
+    $w=[Math]::Min(160,[Console]::WindowWidth-1)
+    $h=[Math]::Min(50,[Console]::WindowHeight-1)
+    $heads=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 0 -Maximum $h})
+    $lens=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 3 -Maximum 12})
+    $oldCursor=[Console]::CursorVisible
+    try {
+        [Console]::CursorVisible=$false
+        while($true){
+            if([Console]::KeyAvailable){[void][Console]::ReadKey($true);break}
+            for($x=0;$x -lt $w;$x+=2){
+                $y=$heads[$x]
+                foreach($d in @(0,1,$lens[$x])){
+                    $row=($y-$d+$h)%$h
+                    if($row -eq 0){continue}
+                    try {
+                        [Console]::SetCursorPosition([Console]::WindowLeft+$x,[Console]::WindowTop+$row)
+                        if($d -eq 0){[Console]::ForegroundColor='White';[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
+                        elseif($d -eq 1){[Console]::ForegroundColor=$script:tone;[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
+                        else{[Console]::Write(' ')}
+                    }catch{}
+                }
+                $heads[$x]=($y+1)%$h
+            }
+            Write-At 0 0 ' NEXUS MATRIX // RAIN MODE // ANY KEY TO EXIT ' $script:tone
+            Start-Sleep -Milliseconds $script:delay
+        }
+    }finally{[Console]::CursorVisible=$oldCursor;Clear-Host}
+}
+function Read-Nexus {
+    Clear-Host
+    if(!(Console-Ready)){Paint 'NEXUS MATRIX OS 3.0 | 500 COMMANDS';return (Read-Host 'NEXUS@SYSTEM')}
+    $buffer=''
+    $index=$script:history.Count
+    $tick=0
+    $rainRows=@('','','','','','','','')
+    $oldCursor=[Console]::CursorVisible
+    try {
+        [Console]::CursorVisible=$false
+        while($true){
+            $w=[Math]::Min(150,[Console]::WindowWidth-2)
+            if($w -lt 30){return (Read-Host 'NEXUS')}
+            $h=[Console]::WindowHeight
+            if($h -lt 13){return (Read-Host 'NEXUS')}
+            $rainRows=@((Get-RainLine $w)) + @($rainRows[0..6])
+            for($y=0;$y -lt 3;$y++){Write-At 0 $y $rainRows[$y] $(if(($y+$tick)%3 -eq 0){'DarkGreen'}else{$script:tone})}
+            Write-At 0 3 ('=' * $w) 'DarkGreen'
+            Write-At 0 4 '     N E X U S   / /   M A T R I X   O S   2.0' $script:tone
+            Write-At 0 5 ('     ONLINE  |  '+$script:catalog.Count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')) 'White'
+            Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
+            Write-At 0 7 '     help | find wifi | check | cpu | matrix | stats | exit' 'Gray'
+            Write-At 0 8 ('=' * $w) 'DarkGreen'
+            $shown=$buffer
+            if($shown.Length -gt ($w-19)){$shown=$shown.Substring($shown.Length-($w-19))}
+            $cursor=if($tick%12 -lt 6){'_'}else{' '}
+            Write-At 0 9 ('NEXUS@SYSTEM > '+$shown+$cursor) $script:tone
+            for($y=10;$y -lt [Math]::Min($h-1,15);$y++){Write-At 0 $y $rainRows[$y-7] 'DarkGreen'}
+            while([Console]::KeyAvailable){
+                $k=[Console]::ReadKey($true)
+                switch($k.Key){
+                    'Enter' {return $buffer}
+                    'Backspace' {if($buffer.Length){$buffer=$buffer.Substring(0,$buffer.Length-1)}}
+                    'Escape' {$buffer=''}
+                    'UpArrow' {if($index -gt 0){$index--; $buffer=$script:history[$index]}}
+                    'DownArrow' {if($index -lt $script:history.Count-1){$index++;$buffer=$script:history[$index]}else{$index=$script:history.Count;$buffer=''}}
+                    default {if(-not [char]::IsControl($k.KeyChar) -and $buffer.Length -lt 240){$buffer+=$k.KeyChar}}
+                }
+            }
+            $tick++;Start-Sleep -Milliseconds $script:delay
+        }
+    }finally{[Console]::CursorVisible=$oldCursor}
+}
+function Show-Catalog($filter=''){
+    $matches=@($script:catalog | Where-Object { !$filter -or $_.Name -like "*$filter*" -or $_.EN -like "*$filter*" -or $_.ES -like "*$filter*" -or $_.Category -like "*$filter*" })
+    if(!$matches.Count){Paint 'No matches / Sin resultados' Yellow;return}
+    $size=12
+    $page=0
+    $pages=[Math]::Ceiling($matches.Count/$size)
+    while($true){
+        Clear-Host
+        Paint ('NEXUS // HELP EN + ES // PAGE '+($page+1)+'/'+$pages+' // '+$matches.Count+' RESULTS')
+        Paint 'Ranked by general utility / Ordenados por utilidad general' Gray
+        $end=[Math]::Min($matches.Count,($page+1)*$size)
+        for($i=$page*$size;$i -lt $end;$i++){
+            $e=$matches[$i]
+            Paint ('{0,3}. {1,-13} [{2}]' -f ($script:catalog.IndexOf($e)+1),$e.Name,$e.Category)
+            Write-Host ('     EN: '+$e.EN) -ForegroundColor White
+            Write-Host ('     ES: '+$e.ES) -ForegroundColor Gray
+        }
+        $choice=Read-Host '[N] Next / Siguiente  [P] Previous / Anterior  [number] Page  [Q] Exit / Salir'
+        if($choice -eq 'q' -or !$choice){break}
+        if($choice -eq 'n'){$page=[Math]::Min($pages-1,$page+1)}
+        elseif($choice -eq 'p'){$page=[Math]::Max(0,$page-1)}
+        elseif($choice -match '^\d{1,3}$'){$page=[Math]::Max(0,[Math]::Min($pages-1,[int]$choice-1))}
+    }
+}
+function Invoke-Field($entry){
+    $items=@(Get-CimInstance -ClassName $entry.Class -ErrorAction Stop)
+    if(!$items.Count){Paint 'No matching device or counter / Sin dispositivo o contador disponible' Yellow;return}
+    $p=$entry.Property
+    if(!($items[0].CimInstanceProperties.Name -contains $p)){Paint 'Property not supported on this Windows version / Propiedad no compatible' Yellow;return}
+    $rows=foreach($item in ($items | Select-Object -First 60)){
+        $value=$item.$p
+        $label=$item.Name
+        if(!$label){$label=$item.DeviceID}
+        if(!$label){$label=$entry.Class}
+        if($null -eq $value){$value='N/A / No disponible'}
+        elseif($value -is [array]){$value=$value -join ', '}
+        [pscustomobject]@{Item=$label;Value=$value}
+    }
+    $rows | Format-Table -AutoSize -Wrap
+    if($items.Count -gt 60){Paint 'Showing first 60 items / Primeros 60 elementos' Gray}
+}
+function Invoke-Calc($argText){
+    if($argText -notmatch '^\s*(-?\d+(?:\.\d+)?)\s*([+*/-])\s*(-?\d+(?:\.\d+)?)\s*$'){Paint 'Usage / Uso: calc 12 * 8' Yellow;return}
+    $a=[double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture)
+    $op=$Matches[2];$b=[double]::Parse($Matches[3],[Globalization.CultureInfo]::InvariantCulture)
+    switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
+}
+$oldFg=$Host.UI.RawUI.ForegroundColor
+$oldBg=$Host.UI.RawUI.BackgroundColor
+$oldTitle=$Host.UI.RawUI.WindowTitle
+try {
+    $Host.UI.RawUI.BackgroundColor='Black'
+    $Host.UI.RawUI.ForegroundColor=$script:tone
+    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.0 | 500 COMMANDS'
+    if($script:catalog.Count -ne 500 -or $script:lookup.Count -ne 500){throw 'Catalog integrity error'}
+    while($true){
+        $line=Read-Nexus
+        if($null -eq $line){break}
+        $line=$line.Trim()
+        if(!$line){continue}
+        $script:history.Add($line)
+        $parts=$line -split '\s+',2
+        $name=$parts[0].ToLowerInvariant()
+        $argText=if($parts.Count -gt 1){$parts[1]}else{''}
+        if($name -eq 'exit'){break}
+        if($name -eq 'cls'){continue}
+        if($name -eq 'matrix'){Animate-Rain $true;continue}
+        if($name -eq 'help' -or $name -eq 'find'){Show-Catalog $argText;continue}
+        Clear-Host
+        if(!$script:lookup.ContainsKey($name)){Paint ('Unknown command / Comando desconocido: '+$name) Yellow;[void](Read-Host 'Enter to return / Pulsa Enter');continue}
+        $e=$script:lookup[$name]
+        Paint ('[ NEXUS // '+$name.ToUpperInvariant()+' ]')
+        Write-Host ('EN: '+$e.EN)
+        Write-Host ('ES: '+$e.ES)
+        Write-Host ''
+        try {
+            if($e.Class){Invoke-Field $e | Out-Host}
+            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.0 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Read-only tools; hardware and Windows support vary. / Diagnostico de solo lectura; depende del equipo y de Windows.'}
+            elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
+            elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
+            elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
+            elseif($name -eq 'calc'){Invoke-Calc $argText | Out-Host}
+            else{& $e.Action | Out-Host}
+        }catch{Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
+        Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')
+    }
+}finally{
+    $Host.UI.RawUI.ForegroundColor=$oldFg
+    $Host.UI.RawUI.BackgroundColor=$oldBg
+    $Host.UI.RawUI.WindowTitle=$oldTitle
+}
+ -or [int]$choice -lt 1 -or [int]$choice -gt $plans.Count){Paint 'Invalid choice / Opcion no valida' Yellow;return}
+    $target=$plans[[int]$choice-1].Id
+    if($target -eq $active){Paint 'Already active / Ya activo';return}
+    if(!(Confirm-Nexus 'Change local PC power plan? This may increase power use and heat / Cambiar plan de energia local? Puede aumentar consumo y calor.')){return}
+    powercfg.exe /setactive $target
+    if($LASTEXITCODE -eq 0 -and (Get-NexusActivePower) -eq $target){
+        if(!$script:previousPower){$script:previousPower=$active}
+        $script:powerChanged=$target
+        Paint 'Changed and verified / Cambiado y verificado. Use powerundo before closing NEXUS.'
+    }else{Paint 'Power change failed or not verified / Cambio fallido o no verificado' Yellow}
+}
+function Undo-NexusPower {
+    if(!$script:previousPower){Paint 'No saved previous plan / Sin plan anterior guardado';return}
+    if((Get-NexusActivePower) -ne $script:powerChanged){Paint 'Plan changed externally; restore manually / Plan cambiado externamente; restaura manualmente' Yellow;return}
+    if(!(Confirm-Nexus 'Restore previous local power plan? / Restaurar plan anterior local?')){return}
+    powercfg.exe /setactive $script:previousPower
+    if($LASTEXITCODE -eq 0 -and (Get-NexusActivePower) -eq $script:previousPower){
+        $script:previousPower=$null;$script:powerChanged=$null
+        Paint 'Restored and verified / Restaurado y verificado'
+    }else{Paint 'Restore not verified / Restauracion no verificada' Yellow}
+}
+function Invoke-NexusWindowsRepair($mode){
+    $admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if(!$admin){Paint 'Requires authorized administrator session / Requiere sesion de administrador autorizada' Yellow;return}
+    if($mode -eq 'check'){
+        if(Confirm-Nexus 'Run DISM CheckHealth? / Ejecutar DISM CheckHealth?'){dism.exe /Online /Cleanup-Image /CheckHealth;Paint ('Exit code: '+$LASTEXITCODE)}
+    }elseif($mode -eq 'sfc'){
+        if(Confirm-Nexus 'Repair Windows protected files using SFC? May take time / Reparar archivos protegidos de Windows con SFC? Puede tardar.'){sfc.exe /scannow;Paint ('Exit code: '+$LASTEXITCODE)}
+    }elseif($mode -eq 'dism'){
+        if(Confirm-Nexus 'Repair Windows component store using DISM? May use Windows Update / Reparar almacen de Windows con DISM? Puede usar Windows Update.'){dism.exe /Online /Cleanup-Image /RestoreHealth;Paint ('Exit code: '+$LASTEXITCODE)}
+    }
+}
+function Show-NexusGpu {
+    try {
+        $items=@(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop)
+        if(!$items.Count){Paint 'GPU engine counters unavailable / Contadores GPU no disponibles' Yellow;return}
+        $items|Where-Object {$_.UtilizationPercentage -gt 0}|Sort-Object UtilizationPercentage -Descending|Select-Object -First 12 Name,UtilizationPercentage|Format-Table -Wrap|Out-Host
+        Paint 'Per-engine counters; do not sum into total GPU percentage / Contadores por motor; no sumar como porcentaje total GPU.' Gray
+    }catch{Paint 'GPU engine provider unavailable / Proveedor de motores GPU no disponible' Yellow}
+}
+function Show-NexusDiskTrend {
+    for($i=1;$i -le 5;$i++){
+        Paint ('Sample / Muestra '+$i+'/5')
+        Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk | Where-Object Name -eq '_Total' | Select-Object Name,@{n='ReadMBs';e={[math]::Round($_.DiskReadBytesPersec/1e6,2)}},@{n='WriteMBs';e={[math]::Round($_.DiskWriteBytesPersec/1e6,2)}},CurrentDiskQueueLength | Format-Table|Out-Host
+        if($i -lt 5){Start-Sleep -Seconds 1}
+    }
 }
 
 function Get-RainLine($width) {
