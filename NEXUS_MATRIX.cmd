@@ -1,9 +1,10 @@
 @echo off
 setlocal
 set "NEXUS_SELF=%~f0"
-powershell.exe -NoLogo -NoProfile -Command "$s=Get-Content -LiteralPath $env:NEXUS_SELF -Raw -Encoding UTF8; $m=[regex]::Match($s,'(?m)^# NEXUS_PAYLOAD\r?$'); if(!$m.Success){throw 'NEXUS payload missing'}; & ([ScriptBlock]::Create($s.Substring($m.Index)))"
-endlocal
-exit /b
+set "NEXUS_MODE=%~1"
+powershell.exe -NoLogo -NoProfile -Command "$s=Get-Content -LiteralPath $env:NEXUS_SELF -Raw -Encoding UTF8; $m=[regex]::Match($s,'(?m)^# NEXUS_PAYLOAD\r?$'); if(!$m.Success){Write-Error 'NEXUS payload missing';exit 1}; $src=$s.Substring($m.Index); $tokens=$null; $errors=$null; $ast=[System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tokens,[ref]$errors); if($errors.Count){$errors | ForEach-Object {Write-Host ('[PARSE ERROR] Line '+$_.Extent.StartLineNumber+': '+$_.Message) -ForegroundColor Red};exit 1}; if($env:NEXUS_MODE -eq '--check'){Write-Host '[OK] PowerShell syntax validated' -ForegroundColor Green;exit 0}; try {& ($ast.GetScriptBlock())} catch {Write-Host ('[NEXUS ERROR] '+$_.Exception.Message) -ForegroundColor Red;exit 1}"
+set "NEXUS_RC=%ERRORLEVEL%"
+endlocal & exit /b %NEXUS_RC%
 # NEXUS_PAYLOAD
 $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
@@ -695,195 +696,7 @@ function Invoke-NexusFix {
 }
 function Show-NexusChannels {
     $lines=@(netsh.exe wlan show networks mode=bssid 2>&1)
-    $channels=foreach($line in $lines){if("$line" -match '^\s*(Channel|Canal|Kanal|Canale)\s*:\s*(\d+)\s* {
-    $builder=New-Object System.Text.StringBuilder
-    for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
-    $builder.ToString()
-}
-function Console-Ready {
-    try { return (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and [Console]::WindowWidth -ge 35 -and [Console]::WindowHeight -ge 13) } catch {return $false}
-}
-function Write-At($x,$y,$value,$color) {
-    try {
-        $top=[Console]::WindowTop
-        $left=[Console]::WindowLeft
-        $max=[Math]::Max(0,[Console]::WindowWidth-$x-1)
-        if($y -ge [Console]::WindowHeight -or $max -eq 0){return}
-        [Console]::SetCursorPosition($left+$x,$top+$y)
-        [Console]::ForegroundColor=$color
-        $str=[string]$value
-        if($str.Length -gt $max){$str=$str.Substring(0,$max)}
-        [Console]::Write($str.PadRight($max))
-    }catch{}
-}
-function Animate-Rain($full=$false) {
-    if(!(Console-Ready)){Paint 'Matrix animation unavailable in this console.';return}
-    Clear-Host
-    $w=[Math]::Min(160,[Console]::WindowWidth-1)
-    $h=[Math]::Min(50,[Console]::WindowHeight-1)
-    $heads=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 0 -Maximum $h})
-    $lens=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 3 -Maximum 12})
-    $oldCursor=[Console]::CursorVisible
-    try {
-        [Console]::CursorVisible=$false
-        while($true){
-            if([Console]::KeyAvailable){[void][Console]::ReadKey($true);break}
-            for($x=0;$x -lt $w;$x+=2){
-                $y=$heads[$x]
-                foreach($d in @(0,1,$lens[$x])){
-                    $row=($y-$d+$h)%$h
-                    if($row -eq 0){continue}
-                    try {
-                        [Console]::SetCursorPosition([Console]::WindowLeft+$x,[Console]::WindowTop+$row)
-                        if($d -eq 0){[Console]::ForegroundColor='White';[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
-                        elseif($d -eq 1){[Console]::ForegroundColor=$script:tone;[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
-                        else{[Console]::Write(' ')}
-                    }catch{}
-                }
-                $heads[$x]=($y+1)%$h
-            }
-            Write-At 0 0 ' NEXUS MATRIX // RAIN MODE // ANY KEY TO EXIT ' $script:tone
-            Start-Sleep -Milliseconds $script:delay
-        }
-    }finally{[Console]::CursorVisible=$oldCursor;Clear-Host}
-}
-function Read-Nexus {
-    Clear-Host
-    if(!(Console-Ready)){Paint ('NEXUS MATRIX OS 3.0 | '+$script:catalog.Count+' COMMANDS');return (Read-Host 'NEXUS@SYSTEM')}
-    $buffer=''
-    $index=$script:history.Count
-    $tick=0
-    $rainRows=@('','','','','','','','')
-    $oldCursor=[Console]::CursorVisible
-    try {
-        [Console]::CursorVisible=$false
-        while($true){
-            $w=[Math]::Min(150,[Console]::WindowWidth-2)
-            if($w -lt 30){return (Read-Host 'NEXUS')}
-            $h=[Console]::WindowHeight
-            if($h -lt 13){return (Read-Host 'NEXUS')}
-            $rainRows=@((Get-RainLine $w)) + @($rainRows[0..6])
-            for($y=0;$y -lt 3;$y++){Write-At 0 $y $rainRows[$y] $(if(($y+$tick)%3 -eq 0){'DarkGreen'}else{$script:tone})}
-            Write-At 0 3 ('=' * $w) 'DarkGreen'
-            Write-At 0 4 '     N E X U S   / /   M A T R I X   O S   3.0' $script:tone
-            Write-At 0 5 ('     ONLINE  |  '+$script:catalog.Count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')) 'White'
-            Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
-            Write-At 0 7 '     help | auto | wdoctor | live | matrix | exit' 'Gray'
-            Write-At 0 8 ('=' * $w) 'DarkGreen'
-            $shown=$buffer
-            if($shown.Length -gt ($w-19)){$shown=$shown.Substring($shown.Length-($w-19))}
-            $cursor=if($tick%12 -lt 6){'_'}else{' '}
-            Write-At 0 9 ('NEXUS@SYSTEM > '+$shown+$cursor) $script:tone
-            for($y=10;$y -lt [Math]::Min($h-1,15);$y++){Write-At 0 $y $rainRows[$y-7] 'DarkGreen'}
-            while([Console]::KeyAvailable){
-                $k=[Console]::ReadKey($true)
-                switch($k.Key){
-                    'Enter' {return $buffer}
-                    'Backspace' {if($buffer.Length){$buffer=$buffer.Substring(0,$buffer.Length-1)}}
-                    'Escape' {$buffer=''}
-                    'Tab' {if($buffer -and $buffer -notmatch '\s'){ $suggest=@($script:catalog|Where-Object {$_.Name.StartsWith($buffer,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1);if($suggest.Count){$buffer=$suggest[0].Name}}}
-                    'UpArrow' {if($index -gt 0){$index--; $buffer=$script:history[$index]}}
-                    'DownArrow' {if($index -lt $script:history.Count-1){$index++;$buffer=$script:history[$index]}else{$index=$script:history.Count;$buffer=''}}
-                    default {if(-not [char]::IsControl($k.KeyChar) -and $buffer.Length -lt 240){$buffer+=$k.KeyChar}}
-                }
-            }
-            $tick++;Start-Sleep -Milliseconds $script:delay
-        }
-    }finally{[Console]::CursorVisible=$oldCursor}
-}
-function Show-Catalog($filter=''){
-    $matches=@($script:catalog | Where-Object { !$filter -or $_.Name -like "*$filter*" -or $_.EN -like "*$filter*" -or $_.ES -like "*$filter*" -or $_.Category -like "*$filter*" })
-    if(!$matches.Count){Paint 'No matches / Sin resultados' Yellow;return}
-    $size=12
-    $page=0
-    $pages=[Math]::Ceiling($matches.Count/$size)
-    while($true){
-        Clear-Host
-        Paint ('NEXUS // HELP EN + ES // PAGE '+($page+1)+'/'+$pages+' // '+$matches.Count+' RESULTS')
-        Paint 'Ranked by general utility / Ordenados por utilidad general' Gray
-        $end=[Math]::Min($matches.Count,($page+1)*$size)
-        for($i=$page*$size;$i -lt $end;$i++){
-            $e=$matches[$i]
-            Paint ('{0,3}. {1,-13} [{2}]' -f ($script:catalog.IndexOf($e)+1),$e.Name,$e.Category)
-            Write-Host ('     EN: '+$e.EN) -ForegroundColor White
-            Write-Host ('     ES: '+$e.ES) -ForegroundColor Gray
-        }
-        $choice=Read-Host '[N] Next / Siguiente  [P] Previous / Anterior  [number] Page  [Q] Exit / Salir'
-        if($choice -eq 'q' -or !$choice){break}
-        if($choice -eq 'n'){$page=[Math]::Min($pages-1,$page+1)}
-        elseif($choice -eq 'p'){$page=[Math]::Max(0,$page-1)}
-        elseif($choice -match '^\d{1,3}$'){$page=[Math]::Max(0,[Math]::Min($pages-1,[int]$choice-1))}
-    }
-}
-function Invoke-Field($entry){
-    $items=@(Get-CimInstance -ClassName $entry.Class -ErrorAction Stop)
-    if(!$items.Count){Paint 'No matching device or counter / Sin dispositivo o contador disponible' Yellow;return}
-    $p=$entry.Property
-    if(!($items[0].CimInstanceProperties.Name -contains $p)){Paint 'Property not supported on this Windows version / Propiedad no compatible' Yellow;return}
-    $rows=foreach($item in ($items | Select-Object -First 60)){
-        $value=$item.$p
-        $label=$item.Name
-        if(!$label){$label=$item.DeviceID}
-        if(!$label){$label=$entry.Class}
-        if($null -eq $value){$value='N/A / No disponible'}
-        elseif($value -is [array]){$value=$value -join ', '}
-        [pscustomobject]@{Item=$label;Value=$value}
-    }
-    $rows | Format-Table -AutoSize -Wrap
-    if($items.Count -gt 60){Paint 'Showing first 60 items / Primeros 60 elementos' Gray}
-}
-function Invoke-Calc($argText){
-    if($argText -notmatch '^\s*(-?\d+(?:\.\d+)?)\s*([+*/-])\s*(-?\d+(?:\.\d+)?)\s*$'){Paint 'Usage / Uso: calc 12 * 8' Yellow;return}
-    $a=[double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture)
-    $op=$Matches[2];$b=[double]::Parse($Matches[3],[Globalization.CultureInfo]::InvariantCulture)
-    switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
-}
-$oldFg=$Host.UI.RawUI.ForegroundColor
-$oldBg=$Host.UI.RawUI.BackgroundColor
-$oldTitle=$Host.UI.RawUI.WindowTitle
-try {
-    $Host.UI.RawUI.BackgroundColor='Black'
-    $Host.UI.RawUI.ForegroundColor=$script:tone
-    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.0 | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 571 -or $script:lookup.Count -ne 571){throw 'Catalog integrity error'}
-    while($true){
-        $line=Read-Nexus
-        if($null -eq $line){break}
-        $line=$line.Trim()
-        if(!$line){continue}
-        $script:history.Add($line)
-        if($script:sound){try{[Console]::Beep(880,45)}catch{}}
-        $parts=$line -split '\s+',2
-        $name=$parts[0].ToLowerInvariant()
-        $argText=if($parts.Count -gt 1){$parts[1]}else{''}
-        if($name -eq 'exit'){break}
-        if($name -eq 'cls'){continue}
-        if($name -eq 'matrix'){Animate-Rain $true;continue}
-        if($name -eq 'help' -or $name -eq 'find'){Show-Catalog $argText;continue}
-        Clear-Host
-        if(!$script:lookup.ContainsKey($name)){Paint ('Unknown command / Comando desconocido: '+$name) Yellow;[void](Read-Host 'Enter to return / Pulsa Enter');continue}
-        $e=$script:lookup[$name]
-        Paint ('[ NEXUS // '+$name.ToUpperInvariant()+' ]')
-        Write-Host ('EN: '+$e.EN)
-        Write-Host ('ES: '+$e.ES)
-        Write-Host ''
-        try {
-            if($e.Class){Invoke-Field $e | Out-Host}
-            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.0 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Diagnostics; changes require consent. Hardware support varies. / Diagnostico; los cambios requieren permiso. Compatibilidad variable.'}
-            elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
-            elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
-            elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
-            elseif($name -eq 'calc'){Invoke-Calc $argText | Out-Host}
-            else{& $e.Action | Out-Host}
-        }catch{Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
-        Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')
-    }
-}finally{
-    $Host.UI.RawUI.ForegroundColor=$oldFg
-    $Host.UI.RawUI.BackgroundColor=$oldBg
-    $Host.UI.RawUI.WindowTitle=$oldTitle
-}
-){[int]$Matches[2]}}
+    $channels=foreach($line in $lines){if("$line" -match '^\s*(Channel|Canal|Kanal|Canale)\s*:\s*(\d+)\s*$'){[int]$Matches[2]}}
     $channels=@($channels)
     if(!$channels.Count){Paint 'No channel observations; Windows location access, adapter or language may limit results / Sin observaciones; permisos, adaptador o idioma pueden limitar resultados.' Yellow;return}
     $channels|Group-Object|Sort-Object {[int]$_.Name}|Select-Object @{n='Channel';e={$_.Name}},Count|Format-Table|Out-Host
@@ -1046,7 +859,7 @@ function Invoke-NexusAuto {
 }
 function Save-NexusReport($kind){
     if(!(Confirm-Nexus 'Save diagnostic report locally? It may include local IP addresses / Guardar informe local? Puede incluir direcciones IP locales.')){return}
-    $data=[ordered]@{Version='3.0';Created=(Get-Date);Network=(Get-NexusNetwork 5)}
+    $data=[ordered]@{Version='3.1';Created=(Get-Date);Network=(Get-NexusNetwork 5)}
     if($kind -eq 'combined'){$data.PC=Get-NexusSample}
     $folder=[Environment]::GetFolderPath('MyDocuments')
     if(!$folder){$folder=$env:TEMP}
@@ -1074,193 +887,7 @@ function Invoke-NexusPower {
     })
     for($i=0;$i -lt $plans.Count;$i++){Write-Host (($i+1).ToString()+'. '+$plans[$i].Text)}
     $choice=Read-Host 'Choose existing plan number / Numero de plan existente'
-    if($choice -notmatch '^\d{1,2} {
-    $builder=New-Object System.Text.StringBuilder
-    for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
-    $builder.ToString()
-}
-function Console-Ready {
-    try { return (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and [Console]::WindowWidth -ge 35 -and [Console]::WindowHeight -ge 13) } catch {return $false}
-}
-function Write-At($x,$y,$value,$color) {
-    try {
-        $top=[Console]::WindowTop
-        $left=[Console]::WindowLeft
-        $max=[Math]::Max(0,[Console]::WindowWidth-$x-1)
-        if($y -ge [Console]::WindowHeight -or $max -eq 0){return}
-        [Console]::SetCursorPosition($left+$x,$top+$y)
-        [Console]::ForegroundColor=$color
-        $str=[string]$value
-        if($str.Length -gt $max){$str=$str.Substring(0,$max)}
-        [Console]::Write($str.PadRight($max))
-    }catch{}
-}
-function Animate-Rain($full=$false) {
-    if(!(Console-Ready)){Paint 'Matrix animation unavailable in this console.';return}
-    Clear-Host
-    $w=[Math]::Min(160,[Console]::WindowWidth-1)
-    $h=[Math]::Min(50,[Console]::WindowHeight-1)
-    $heads=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 0 -Maximum $h})
-    $lens=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 3 -Maximum 12})
-    $oldCursor=[Console]::CursorVisible
-    try {
-        [Console]::CursorVisible=$false
-        while($true){
-            if([Console]::KeyAvailable){[void][Console]::ReadKey($true);break}
-            for($x=0;$x -lt $w;$x+=2){
-                $y=$heads[$x]
-                foreach($d in @(0,1,$lens[$x])){
-                    $row=($y-$d+$h)%$h
-                    if($row -eq 0){continue}
-                    try {
-                        [Console]::SetCursorPosition([Console]::WindowLeft+$x,[Console]::WindowTop+$row)
-                        if($d -eq 0){[Console]::ForegroundColor='White';[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
-                        elseif($d -eq 1){[Console]::ForegroundColor=$script:tone;[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
-                        else{[Console]::Write(' ')}
-                    }catch{}
-                }
-                $heads[$x]=($y+1)%$h
-            }
-            Write-At 0 0 ' NEXUS MATRIX // RAIN MODE // ANY KEY TO EXIT ' $script:tone
-            Start-Sleep -Milliseconds $script:delay
-        }
-    }finally{[Console]::CursorVisible=$oldCursor;Clear-Host}
-}
-function Read-Nexus {
-    Clear-Host
-    if(!(Console-Ready)){Paint 'NEXUS MATRIX OS 3.0 | 500 COMMANDS';return (Read-Host 'NEXUS@SYSTEM')}
-    $buffer=''
-    $index=$script:history.Count
-    $tick=0
-    $rainRows=@('','','','','','','','')
-    $oldCursor=[Console]::CursorVisible
-    try {
-        [Console]::CursorVisible=$false
-        while($true){
-            $w=[Math]::Min(150,[Console]::WindowWidth-2)
-            if($w -lt 30){return (Read-Host 'NEXUS')}
-            $h=[Console]::WindowHeight
-            if($h -lt 13){return (Read-Host 'NEXUS')}
-            $rainRows=@((Get-RainLine $w)) + @($rainRows[0..6])
-            for($y=0;$y -lt 3;$y++){Write-At 0 $y $rainRows[$y] $(if(($y+$tick)%3 -eq 0){'DarkGreen'}else{$script:tone})}
-            Write-At 0 3 ('=' * $w) 'DarkGreen'
-            Write-At 0 4 '     N E X U S   / /   M A T R I X   O S   2.0' $script:tone
-            Write-At 0 5 ('     ONLINE  |  '+$script:catalog.Count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')) 'White'
-            Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
-            Write-At 0 7 '     help | find wifi | check | cpu | matrix | stats | exit' 'Gray'
-            Write-At 0 8 ('=' * $w) 'DarkGreen'
-            $shown=$buffer
-            if($shown.Length -gt ($w-19)){$shown=$shown.Substring($shown.Length-($w-19))}
-            $cursor=if($tick%12 -lt 6){'_'}else{' '}
-            Write-At 0 9 ('NEXUS@SYSTEM > '+$shown+$cursor) $script:tone
-            for($y=10;$y -lt [Math]::Min($h-1,15);$y++){Write-At 0 $y $rainRows[$y-7] 'DarkGreen'}
-            while([Console]::KeyAvailable){
-                $k=[Console]::ReadKey($true)
-                switch($k.Key){
-                    'Enter' {return $buffer}
-                    'Backspace' {if($buffer.Length){$buffer=$buffer.Substring(0,$buffer.Length-1)}}
-                    'Escape' {$buffer=''}
-                    'UpArrow' {if($index -gt 0){$index--; $buffer=$script:history[$index]}}
-                    'DownArrow' {if($index -lt $script:history.Count-1){$index++;$buffer=$script:history[$index]}else{$index=$script:history.Count;$buffer=''}}
-                    default {if(-not [char]::IsControl($k.KeyChar) -and $buffer.Length -lt 240){$buffer+=$k.KeyChar}}
-                }
-            }
-            $tick++;Start-Sleep -Milliseconds $script:delay
-        }
-    }finally{[Console]::CursorVisible=$oldCursor}
-}
-function Show-Catalog($filter=''){
-    $matches=@($script:catalog | Where-Object { !$filter -or $_.Name -like "*$filter*" -or $_.EN -like "*$filter*" -or $_.ES -like "*$filter*" -or $_.Category -like "*$filter*" })
-    if(!$matches.Count){Paint 'No matches / Sin resultados' Yellow;return}
-    $size=12
-    $page=0
-    $pages=[Math]::Ceiling($matches.Count/$size)
-    while($true){
-        Clear-Host
-        Paint ('NEXUS // HELP EN + ES // PAGE '+($page+1)+'/'+$pages+' // '+$matches.Count+' RESULTS')
-        Paint 'Ranked by general utility / Ordenados por utilidad general' Gray
-        $end=[Math]::Min($matches.Count,($page+1)*$size)
-        for($i=$page*$size;$i -lt $end;$i++){
-            $e=$matches[$i]
-            Paint ('{0,3}. {1,-13} [{2}]' -f ($script:catalog.IndexOf($e)+1),$e.Name,$e.Category)
-            Write-Host ('     EN: '+$e.EN) -ForegroundColor White
-            Write-Host ('     ES: '+$e.ES) -ForegroundColor Gray
-        }
-        $choice=Read-Host '[N] Next / Siguiente  [P] Previous / Anterior  [number] Page  [Q] Exit / Salir'
-        if($choice -eq 'q' -or !$choice){break}
-        if($choice -eq 'n'){$page=[Math]::Min($pages-1,$page+1)}
-        elseif($choice -eq 'p'){$page=[Math]::Max(0,$page-1)}
-        elseif($choice -match '^\d{1,3}$'){$page=[Math]::Max(0,[Math]::Min($pages-1,[int]$choice-1))}
-    }
-}
-function Invoke-Field($entry){
-    $items=@(Get-CimInstance -ClassName $entry.Class -ErrorAction Stop)
-    if(!$items.Count){Paint 'No matching device or counter / Sin dispositivo o contador disponible' Yellow;return}
-    $p=$entry.Property
-    if(!($items[0].CimInstanceProperties.Name -contains $p)){Paint 'Property not supported on this Windows version / Propiedad no compatible' Yellow;return}
-    $rows=foreach($item in ($items | Select-Object -First 60)){
-        $value=$item.$p
-        $label=$item.Name
-        if(!$label){$label=$item.DeviceID}
-        if(!$label){$label=$entry.Class}
-        if($null -eq $value){$value='N/A / No disponible'}
-        elseif($value -is [array]){$value=$value -join ', '}
-        [pscustomobject]@{Item=$label;Value=$value}
-    }
-    $rows | Format-Table -AutoSize -Wrap
-    if($items.Count -gt 60){Paint 'Showing first 60 items / Primeros 60 elementos' Gray}
-}
-function Invoke-Calc($argText){
-    if($argText -notmatch '^\s*(-?\d+(?:\.\d+)?)\s*([+*/-])\s*(-?\d+(?:\.\d+)?)\s*$'){Paint 'Usage / Uso: calc 12 * 8' Yellow;return}
-    $a=[double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture)
-    $op=$Matches[2];$b=[double]::Parse($Matches[3],[Globalization.CultureInfo]::InvariantCulture)
-    switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
-}
-$oldFg=$Host.UI.RawUI.ForegroundColor
-$oldBg=$Host.UI.RawUI.BackgroundColor
-$oldTitle=$Host.UI.RawUI.WindowTitle
-try {
-    $Host.UI.RawUI.BackgroundColor='Black'
-    $Host.UI.RawUI.ForegroundColor=$script:tone
-    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.0 | 500 COMMANDS'
-    if($script:catalog.Count -ne 500 -or $script:lookup.Count -ne 500){throw 'Catalog integrity error'}
-    while($true){
-        $line=Read-Nexus
-        if($null -eq $line){break}
-        $line=$line.Trim()
-        if(!$line){continue}
-        $script:history.Add($line)
-        $parts=$line -split '\s+',2
-        $name=$parts[0].ToLowerInvariant()
-        $argText=if($parts.Count -gt 1){$parts[1]}else{''}
-        if($name -eq 'exit'){break}
-        if($name -eq 'cls'){continue}
-        if($name -eq 'matrix'){Animate-Rain $true;continue}
-        if($name -eq 'help' -or $name -eq 'find'){Show-Catalog $argText;continue}
-        Clear-Host
-        if(!$script:lookup.ContainsKey($name)){Paint ('Unknown command / Comando desconocido: '+$name) Yellow;[void](Read-Host 'Enter to return / Pulsa Enter');continue}
-        $e=$script:lookup[$name]
-        Paint ('[ NEXUS // '+$name.ToUpperInvariant()+' ]')
-        Write-Host ('EN: '+$e.EN)
-        Write-Host ('ES: '+$e.ES)
-        Write-Host ''
-        try {
-            if($e.Class){Invoke-Field $e | Out-Host}
-            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.0 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Read-only tools; hardware and Windows support vary. / Diagnostico de solo lectura; depende del equipo y de Windows.'}
-            elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
-            elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
-            elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
-            elseif($name -eq 'calc'){Invoke-Calc $argText | Out-Host}
-            else{& $e.Action | Out-Host}
-        }catch{Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
-        Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')
-    }
-}finally{
-    $Host.UI.RawUI.ForegroundColor=$oldFg
-    $Host.UI.RawUI.BackgroundColor=$oldBg
-    $Host.UI.RawUI.WindowTitle=$oldTitle
-}
- -or [int]$choice -lt 1 -or [int]$choice -gt $plans.Count){Paint 'Invalid choice / Opcion no valida' Yellow;return}
+    if($choice -notmatch '^\d{1,2}$' -or [int]$choice -lt 1 -or [int]$choice -gt $plans.Count){Paint 'Invalid choice / Opcion no valida' Yellow;return}
     $target=$plans[[int]$choice-1].Id
     if($target -eq $active){Paint 'Already active / Ya activo';return}
     if(!(Confirm-Nexus 'Change local PC power plan? This may increase power use and heat / Cambiar plan de energia local? Puede aumentar consumo y calor.')){return}
@@ -1336,9 +963,10 @@ function Animate-Rain($full=$false) {
     $h=[Math]::Min(50,[Console]::WindowHeight-1)
     $heads=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 0 -Maximum $h})
     $lens=@(0..($w-1)|ForEach-Object {Get-Random -Minimum 3 -Maximum 12})
-    $oldCursor=[Console]::CursorVisible
+    $oldCursor=$true
+    try{$oldCursor=[Console]::CursorVisible}catch{}
     try {
-        [Console]::CursorVisible=$false
+        try{[Console]::CursorVisible=$false}catch{}
         while($true){
             if([Console]::KeyAvailable){[void][Console]::ReadKey($true);break}
             for($x=0;$x -lt $w;$x+=2){
@@ -1358,18 +986,19 @@ function Animate-Rain($full=$false) {
             Write-At 0 0 ' NEXUS MATRIX // RAIN MODE // ANY KEY TO EXIT ' $script:tone
             Start-Sleep -Milliseconds $script:delay
         }
-    }finally{[Console]::CursorVisible=$oldCursor;Clear-Host}
+    }finally{try{[Console]::CursorVisible=$oldCursor}catch{};Clear-Host}
 }
 function Read-Nexus {
     Clear-Host
-    if(!(Console-Ready)){Paint 'NEXUS MATRIX OS 3.0 | 500 COMMANDS';return (Read-Host 'NEXUS@SYSTEM')}
+    if(!(Console-Ready)){Paint 'NEXUS MATRIX OS 3.1 | 571 COMMANDS';return (Read-Host 'NEXUS@SYSTEM')}
     $buffer=''
     $index=$script:history.Count
     $tick=0
     $rainRows=@('','','','','','','','')
-    $oldCursor=[Console]::CursorVisible
+    $oldCursor=$true
+    try{$oldCursor=[Console]::CursorVisible}catch{}
     try {
-        [Console]::CursorVisible=$false
+        try{[Console]::CursorVisible=$false}catch{}
         while($true){
             $w=[Math]::Min(150,[Console]::WindowWidth-2)
             if($w -lt 30){return (Read-Host 'NEXUS')}
@@ -1401,7 +1030,7 @@ function Read-Nexus {
             }
             $tick++;Start-Sleep -Milliseconds $script:delay
         }
-    }finally{[Console]::CursorVisible=$oldCursor}
+    }finally{try{[Console]::CursorVisible=$oldCursor}catch{}}
 }
 function Show-Catalog($filter=''){
     $matches=@($script:catalog | Where-Object { !$filter -or $_.Name -like "*$filter*" -or $_.EN -like "*$filter*" -or $_.ES -like "*$filter*" -or $_.Category -like "*$filter*" })
@@ -1456,8 +1085,8 @@ $oldTitle=$Host.UI.RawUI.WindowTitle
 try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
-    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.0 | 500 COMMANDS'
-    if($script:catalog.Count -ne 500 -or $script:lookup.Count -ne 500){throw 'Catalog integrity error'}
+    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.1 | 571 COMMANDS'
+    if($script:catalog.Count -ne 571 -or $script:lookup.Count -ne 571){throw 'Catalog integrity error'}
     while($true){
         $line=Read-Nexus
         if($null -eq $line){break}
@@ -1480,7 +1109,7 @@ try {
         Write-Host ''
         try {
             if($e.Class){Invoke-Field $e | Out-Host}
-            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.0 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Read-only tools; hardware and Windows support vary. / Diagnostico de solo lectura; depende del equipo y de Windows.'}
+            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.1 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Read-only tools; hardware and Windows support vary. / Diagnostico de solo lectura; depende del equipo y de Windows.'}
             elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
             elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
             elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
