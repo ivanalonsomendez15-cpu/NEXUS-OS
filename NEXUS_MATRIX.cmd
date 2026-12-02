@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='3.2'
+$script:version='3.3'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -36,7 +36,7 @@ Add-Command 'wchannel' 'Count visible networks by channel and rank 2.4 GHz candi
 Add-Command 'wsmart' 'Recommend stability changes from measured symptoms' 'Recomendar cambios de estabilidad a partir de sintomas medidos' 'WiFi' { Show-NexusNetwork 8 }
 Add-Command 'wconflict' 'Flag possible local IP configuration conflicts' 'Detectar posibles conflictos de configuracion IP local' 'WiFi' { Show-NexusConflicts }
 Add-Command 'wdriver' 'Correlate wireless adapter errors and driver state' 'Relacionar errores de adaptador inalambrico y estado de controlador' 'WiFi' { Show-NexusDrivers }
-Add-Command 'wboost' 'Measure and recommend Wi-Fi tuning and offer targeted repair' 'Medir y recomendar ajustes Wi-Fi y ofrecer reparacion dirigida' 'WiFi' { Show-NexusChannels; Show-NexusDrivers; Invoke-NexusNetworkRepair }
+Add-Command 'wboost' 'Review wireless driver and offer reversible power tuning' 'Revisar controlador Wi-Fi y ofrecer ajuste reversible de energia' 'WiFi' { Invoke-NexusWifiTune }
 Add-Command 'wheat' 'Collect labelled signal samples and show a room coverage table' 'Recoger muestras de senal etiquetadas y mostrar tabla de cobertura' 'WiFi' { Add-NexusCoverage }
 Add-Command 'wmap' 'Show recorded room coverage samples' 'Mostrar muestras de cobertura por estancia' 'WiFi' { Show-NexusCoverage }
 Add-Command 'wclear' 'Clear in-memory coverage samples after confirmation' 'Borrar muestras de cobertura en memoria previa confirmacion' 'WiFi' { if(Confirm-Nexus 'Clear coverage samples / Borrar muestras'){ $script:coverage.Clear() } }
@@ -48,13 +48,13 @@ Add-Command 'rinfo' 'Show active gateway and measured response' 'Mostrar puerta 
 Add-Command 'rhealth' 'Separate probable local, upstream and DNS faults' 'Distinguir posibles fallos locales, externos y DNS' 'Router' { Show-NexusNetwork 8 }
 Add-Command 'ropt' 'Provide measured router tuning recommendations' 'Proporcionar recomendaciones de ajuste del router basadas en mediciones' 'Router' { Show-NexusChannels; Show-NexusNetwork 5 }
 Add-Command 'rboost' 'Recommend router placement and channel changes' 'Recomendar ubicacion y canales del router' 'Router' { Show-NexusChannels; Paint 'Use Ethernet for comparison; place router high and unobstructed / Compara por cable; coloca el router alto y despejado.' }
-Add-Command 'rchannel' 'Recommend channels; changes require router vendor interface' 'Recomendar canales; los cambios requieren interfaz del fabricante' 'Router' { Show-NexusChannels }
-Add-Command 'rdns' 'Evaluate DNS results before manual router changes' 'Evaluar resultados DNS antes de cambios manuales del router' 'Router' { Show-NexusDns }
-Add-Command 'rqos' 'Assess congestion indicators and explain manual QoS' 'Evaluar indicadores de congestion y explicar QoS manual' 'Router' { Show-NexusStability 12; Paint 'If delay grows under load, consult vendor SQM/QoS settings / Si aumenta con carga, consulta SQM/QoS del fabricante.' }
-Add-Command 'rdevices' 'Show only local neighbor cache, not a full device inventory' 'Mostrar solo cache local de vecinos, no un inventario completo' 'Router' { Get-NetNeighbor -AddressFamily IPv4 | Where-Object {$_.State -in @('Reachable','Stale','Delay','Probe')} | Select-Object InterfaceAlias,IPAddress,State | Format-Table }
-Add-Command 'rbackup' 'Explain vendor configuration backup requirements' 'Explicar requisitos de copia de configuracion del fabricante' 'Router' { Show-NexusRouter; Paint 'Use authenticated vendor backup menu; no universal export / Usa el menu de copia autenticado del fabricante.' }
-Add-Command 'rfirmware' 'Explain safe vendor firmware identification workflow' 'Explicar identificacion segura del firmware del fabricante' 'Router' { Show-NexusRouter; Paint 'Check model and exact hardware revision in the authenticated vendor interface / Comprueba modelo y revision exacta en su interfaz autenticada.' }
-Add-Command 'rrestart' 'Show manual restart guidance; do not remotely reboot' 'Mostrar pautas de reinicio manual; no reiniciar remotamente' 'Router' { Show-NexusRouter; Paint 'Restart only your router, after notifying users; never reset to factory / Reinicia solo tu router avisando a usuarios; no restaures de fabrica.' }
+Add-Command 'rchannel' 'Measure channel overlap and open official router controls' 'Medir solapamiento y abrir controles oficiales del router' 'Router' { Show-NexusRouterTask 'channel' }
+Add-Command 'rdns' 'Compare DNS and open authorized router settings' 'Comparar DNS y abrir configuracion autorizada del router' 'Router' { Show-NexusRouterTask 'dns' }
+Add-Command 'rqos' 'Assess latency and open authorized QoS settings' 'Evaluar latencia y abrir ajustes QoS autorizados' 'Router' { Show-NexusRouterTask 'qos' }
+Add-Command 'rdevices' 'Show cached local neighbors and offer router client list access' 'Mostrar vecinos locales y ofrecer acceso a lista del router' 'Router' { Get-NetNeighbor -AddressFamily IPv4 | Where-Object {$_.State -in @('Reachable','Stale','Delay','Probe')} | Select-Object InterfaceAlias,IPAddress,State | Format-Table | Out-Host; Show-NexusRouterTask 'devices' }
+Add-Command 'rbackup' 'Open authorized router interface for vendor backup' 'Abrir interfaz autorizada para copia del fabricante' 'Router' { Show-NexusRouterTask 'backup' }
+Add-Command 'rfirmware' 'Open authorized router interface for vendor firmware check' 'Abrir interfaz autorizada para comprobar firmware del fabricante' 'Router' { Show-NexusRouterTask 'firmware' }
+Add-Command 'rrestart' 'Open authorized router interface for a manual reboot' 'Abrir interfaz autorizada del router para reinicio manual' 'Router' { Show-NexusRouterTask 'restart' }
 Add-Command 'health' 'Combine resource and recent event diagnostics' 'Combinar diagnostico de recursos y eventos recientes' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'deephealth' 'Combine resource, storage and event diagnostics' 'Combinar diagnostico de recursos, almacenamiento y eventos' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'predict' 'Compare measurements against a saved in-session baseline' 'Comparar medidas con una referencia guardada en la sesion' 'Smart' { Compare-NexusBaseline }
@@ -65,7 +65,7 @@ Add-Command 'live' 'Display real CPU RAM and free storage repeatedly' 'Mostrar C
 Add-Command 'autopilot' 'Monitor measured resource thresholds for ten samples' 'Supervisar umbrales de recursos medidos durante diez muestras' 'Performance' { Show-NexusLive 10 }
 Add-Command 'bottle' 'Identify resource pressure without claiming exact game bottlenecks' 'Identificar presion de recursos sin afirmar cuellos exactos de juegos' 'Performance' { Show-NexusBottleneck }
 Add-Command 'fpsboost' 'Find CPU and memory pressure and give gaming recommendations' 'Identificar presion CPU y memoria y recomendar mejoras para juegos' 'Performance' { Show-NexusBottleneck; Show-NexusTop }
-Add-Command 'fps' 'Assess gaming resource pressure; no invented FPS' 'Evaluar presion de recursos en juegos; sin inventar FPS' 'Performance' { Show-NexusBottleneck }
+Add-Command 'fps' 'Review CPU RAM and GPU pressure with frame measurement guidance' 'Revisar presion CPU RAM y GPU con guia de medicion de fotogramas' 'Performance' { Show-NexusFrameGuide }
 Add-Command 'boost' 'Measure performance and offer a reversible power adjustment' 'Medir rendimiento y ofrecer ajuste reversible de energia' 'Performance' { Show-NexusHealth; Show-NexusTop; Invoke-NexusGaming }
 Add-Command 'gaming' 'Measure resource pressure and select an existing power plan' 'Medir presion de recursos y elegir plan de energia existente' 'Performance' { Invoke-NexusGaming }
 Add-Command 'bench' 'Run a short measured CPU calculation benchmark' 'Ejecutar prueba breve y medida de calculo CPU' 'Performance' { Invoke-NexusBench }
@@ -74,20 +74,20 @@ Add-Command 'repair' 'Check integrity and offer authorized Windows file repair' 
 Add-Command 'autofix' 'Diagnose and offer confirmed targeted repairs' 'Diagnosticar y ofrecer reparaciones dirigidas confirmadas' 'Repair' { Invoke-NexusAutoPlus }
 Add-Command 'ultimate' 'Run integrated extended diagnostics' 'Ejecutar diagnostico integrado ampliado' 'Smart' { Invoke-NexusAuto; Show-NexusChannels; Show-NexusCrashes; Show-NexusTop }
 Add-Command 'clean' 'Preview and move old temporary files to recovery folder' 'Previsualizar y mover temporales antiguos a recuperacion' 'Performance' { Invoke-NexusClean }
-Add-Command 'rollback' 'Offer rollback of temporary moves and power plan changes' 'Ofrecer restauracion de temporales y plan de energia' 'Repair' { Undo-NexusClean; Undo-NexusPower }
+Add-Command 'rollback' 'Offer rollback of temporary moves Wi-Fi power and power plan' 'Ofrecer restauracion de temporales energia Wi-Fi y plan de energia' 'Repair' { Undo-NexusClean; Undo-NexusWifiTune; Undo-NexusSavedPower }
 Add-Command 'security' 'Review protection and local connection ownership' 'Revisar proteccion y propietarios de conexiones locales' 'Security' { Show-NexusSecurity; Show-NexusConnectionReview }
 Add-Command 'netmap' 'Draw local PC to gateway to public test endpoint status' 'Dibujar estado PC a puerta de enlace a destino publico de prueba' 'WiFi' { Show-NexusTopology }
-Add-Command 'remote' 'Open interactive Windows Quick Assist with consent' 'Abrir Asistencia rapida interactiva con permiso' 'Security' { Open-NexusAssist }
+Add-Command 'remote' 'Launch visible consent-based Windows remote assistance' 'Abrir asistencia remota de Windows visible y consentida' 'Security' { Show-NexusSupport }
 Add-Command 'report' 'Export combined local diagnostic results after confirmation' 'Exportar resultados locales combinados tras confirmacion' 'Smart' { Save-NexusReport 'combined' }
 Add-Command 'history' 'Show commands entered in the current session' 'Mostrar comandos introducidos en la sesion actual' 'Core' { $script:history | Select-Object -Last 25 }
 Add-Command 'latency' 'Measure internet and gateway latency distributions' 'Medir distribuciones de latencia de Internet y puerta de enlace' 'WiFi' { Show-NexusStability 15 }
 Add-Command 'wspeed' 'Measure short internet download throughput with consent' 'Medir descarga breve de Internet con consentimiento' 'WiFi' { Invoke-NexusDownloadTest }
 Add-Command 'rtt' 'Measure gateway latency statistics' 'Medir estadisticas de latencia de puerta de enlace' 'WiFi' { $g=Get-NexusGateway;if($g){Measure-NexusPing $g 15 | Format-List}else{Paint 'No gateway / Sin puerta de enlace' Yellow} }
 Add-Command 'loss' 'Measure public test endpoint packet loss' 'Medir perdidas hacia destino publico de prueba' 'WiFi' { Measure-NexusPing '1.1.1.1' 15 | Format-List }
-Add-Command 'soundfx' 'Toggle optional startup and command confirmation sound' 'Alternar sonido opcional de arranque y confirmacion' 'Core' { $script:sound=-not $script:sound; Paint ('Sound / Sonido: '+$script:sound) }
+Add-Command 'soundfx' 'Toggle optional command confirmation sound' 'Alternar sonido opcional de confirmacion de comandos' 'Core' { $script:sound=-not $script:sound; Paint ('Sound / Sonido: '+$script:sound);if($script:sound){try{[Console]::Beep(880,60);[Console]::Beep(1175,60)}catch{}} }
 Add-Command 'audit' 'Check command catalog uniqueness and module registrations' 'Comprobar unicidad del catalogo y registro de modulos' 'Core' { Paint ('Entries / Entradas: '+$script:catalog.Count); Paint ('Unique / Unicas: '+$script:lookup.Count); Paint ('Advanced / Avanzadas: '+$script:advancedCount) }
 Add-Command 'poweropt' 'Select an existing power plan with confirmation and save previous plan' 'Seleccionar plan de energia existente con confirmacion y guardar el anterior' 'Performance' { Invoke-NexusPower }
-Add-Command 'powerundo' 'Restore previous power plan during this session' 'Restaurar plan de energia anterior durante esta sesion' 'Repair' { Undo-NexusPower }
+Add-Command 'powerundo' 'Restore saved previous local power plan' 'Restaurar plan de energia local anterior guardado' 'Repair' { Undo-NexusSavedPower }
 Add-Command 'sfcfix' 'Repair Windows protected files with explicit administrator consent' 'Reparar archivos protegidos de Windows con consentimiento de administrador' 'Repair' { Invoke-NexusWindowsRepair 'sfc' }
 Add-Command 'imagecheck' 'Check Windows component store health without repairing it' 'Comprobar salud del almacen de componentes de Windows sin repararlo' 'Repair' { Invoke-NexusWindowsRepair 'check' }
 Add-Command 'imagefix' 'Repair Windows component store with explicit administrator consent' 'Reparar almacen de componentes de Windows con consentimiento de administrador' 'Repair' { Invoke-NexusWindowsRepair 'dism' }
@@ -101,6 +101,12 @@ Add-Command 'connreview' 'Review local established connections and process owner
 Add-Command 'update' 'Check published Nexus version without executing downloads' 'Consultar version publicada de Nexus sin ejecutar descargas' 'Core' { Show-NexusUpdateInfo }
 Add-Command 'traffic' 'Measure current network adapter traffic' 'Medir trafico actual de adaptadores' 'WiFi' { Show-NexusThroughput }
 Add-Command 'panel' 'Open native graphical Matrix dashboard with measured telemetry' 'Abrir panel grafico Matrix nativo con telemetria medida' 'Core' { Show-NexusPanel }
+Add-Command 'waudit' 'Review wireless driver and power capabilities' 'Revisar capacidades de controlador y energia Wi-Fi' 'WiFi' { Show-NexusWifiAudit }
+Add-Command 'wundo' 'Restore saved wireless adapter power setting' 'Restaurar ajuste de energia Wi-Fi guardado' 'Repair' { Undo-NexusWifiTune }
+Add-Command 'backups' 'Show saved rollback records' 'Mostrar registros de restauracion guardados' 'Repair' { Show-NexusBackupStatus }
+Add-Command 'compreport' 'Save measured before and after comparison locally' 'Guardar comparacion medida antes y despues en local' 'Performance' { Save-NexusComparison }
+Add-Command 'moduleset' 'Show actual module capabilities and known limitations' 'Mostrar capacidades reales y limitaciones conocidas' 'Core' { Show-NexusCapabilities }
+Add-Command 'lang' 'Choose language of help and command descriptions' 'Elegir idioma de ayuda y descripciones' 'Core' { Paint 'Usage / Uso: lang es | en | both' }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -605,7 +611,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=77
+$script:advancedCount=83
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -902,6 +908,7 @@ function Invoke-NexusPower {
     if($LASTEXITCODE -eq 0 -and (Get-NexusActivePower) -eq $target){
         if(!$script:previousPower){$script:previousPower=$active}
         $script:powerChanged=$target
+        Save-NexusPowerRecord $active $target
         Paint 'Changed and verified / Cambiado y verificado. Use powerundo before closing NEXUS.'
     }else{Paint 'Power change failed or not verified / Cambio fallido o no verificado' Yellow}
 }
@@ -1269,6 +1276,134 @@ function Show-NexusPanel {
     }
 }
 
+
+$script:settingsPath=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'NexusMatrix'
+$script:language='both'
+function Get-NexusStateFile($name){Join-Path $script:settingsPath $name}
+function Save-NexusState($name,$value){
+    [void](New-Item -ItemType Directory -Path $script:settingsPath -Force)
+    $value|ConvertTo-Json -Depth 7|Set-Content -LiteralPath (Get-NexusStateFile $name) -Encoding UTF8
+}
+function Read-NexusState($name){
+    $file=Get-NexusStateFile $name
+    if(Test-Path -LiteralPath $file -PathType Leaf){Get-Content -LiteralPath $file -Raw|ConvertFrom-Json}
+}
+function Get-NexusWifiAdapters {
+    Get-NetAdapter -Physical -ErrorAction Stop|Where-Object {$_.NdisPhysicalMedium -in @('Native 802.11','Wireless LAN',1,9) -or $_.InterfaceDescription -match '(?i)wireless|wi-fi|802\.11|wlan'}
+}
+function Show-NexusWifiAudit {
+    $items=@(Get-NexusWifiAdapters)
+    if(!$items.Count){Paint 'No wireless adapter identified / Sin adaptador inalambrico identificado' Yellow;return}
+    foreach($a in $items){
+        Paint ($a.Name+' | '+$a.InterfaceDescription)
+        try{Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction Stop|Select-Object Name,AllowComputerToTurnOffDevice,SelectiveSuspend,DeviceSleepOnDisconnect|Format-List|Out-Host}catch{Paint 'Power controls unavailable / Controles de energia no disponibles' Gray}
+        try{Get-NetAdapterAdvancedProperty -Name $a.Name -ErrorAction Stop|Where-Object {$_.DisplayName -match '(?i)roaming|band|channel|power|banda|canal|energia|itinerancia'}|Select-Object DisplayName,DisplayValue|Format-Table -Wrap|Out-Host}catch{Paint 'Driver advanced properties unavailable / Propiedades avanzadas no disponibles' Gray}
+    }
+    Paint 'Driver properties vary. No settings changed / Las propiedades varian. No se han cambiado ajustes.' Gray
+}
+function Invoke-NexusWifiTune {
+    Show-NexusWifiAudit
+    if(!(Test-NexusAdmin)){Paint 'Changing local power management needs authorized admin / Cambiar energia local requiere administrador autorizado' Yellow;return}
+    $items=@(Get-NexusWifiAdapters)
+    if(!$items.Count){return}
+    for($i=0;$i -lt $items.Count;$i++){Write-Host ('{0}. {1}' -f ($i+1),$items[$i].Name)}
+    $v=Read-Host 'Choose local Wi-Fi adapter / Elige adaptador Wi-Fi local'
+    if($v -notmatch '^\d{1,3}$' -or [int]$v -lt 1 -or [int]$v -gt $items.Count){return}
+    $a=$items[[int]$v-1]
+    $p=Get-NetAdapterPowerManagement -Name $a.Name
+    if([string]$p.AllowComputerToTurnOffDevice -ne 'Enabled'){Paint 'Power-off option already disabled or unsupported / Opcion ya desactivada o no compatible';return}
+    if(!(Confirm-Nexus 'Disable only adapter automatic power-off? May reconnect and increase battery use / Desactivar solo apagado automatico del adaptador? Puede reconectar y consumir mas.')){return}
+    if(Read-NexusState 'wifi-power.json'){Paint 'Existing rollback record: use wundo first / Existe registro: usa wundo primero' Yellow;return}
+    Save-NexusState 'wifi-power.json' ([pscustomobject]@{Name=$a.Name;InterfaceGuid=[string]$a.InterfaceGuid;Previous='Enabled';Changed='Disabled'})
+    try{
+        Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
+        $after=Get-NetAdapterPowerManagement -Name $a.Name
+        Paint ('Current value / Valor actual: '+$after.AllowComputerToTurnOffDevice)
+        Paint 'Use wundo to restore; no promise of speed gain / Usa wundo para restaurar; no se garantiza mas velocidad.' Gray
+    }catch{Paint ('Change not verified; rollback record kept / Cambio no verificado; registro conservado: '+$_.Exception.Message) Yellow}
+}
+function Undo-NexusWifiTune {
+    $record=Read-NexusState 'wifi-power.json'
+    if(!$record){Paint 'No saved Wi-Fi adjustment / Sin ajuste Wi-Fi guardado';return}
+    if(!(Test-NexusAdmin)){Paint 'Authorized administrator required / Requiere administrador autorizado' Yellow;return}
+    $a=Get-NexusWifiAdapters|Where-Object {[string]$_.InterfaceGuid -eq $record.InterfaceGuid -and $_.Name -eq $record.Name}|Select-Object -First 1
+    if(!$a -or $record.Previous -ne 'Enabled' -or $record.Changed -ne 'Disabled'){Paint 'Adapter or record mismatch / Adaptador o registro no coincide' Yellow;return}
+    $p=Get-NetAdapterPowerManagement -Name $a.Name
+    if([string]$p.AllowComputerToTurnOffDevice -eq 'Enabled'){Paint 'Original value already active / Valor original ya activo';return}
+    if([string]$p.AllowComputerToTurnOffDevice -ne 'Disabled'){Paint 'Unexpected external setting / Ajuste externo inesperado' Yellow;return}
+    if(!(Confirm-Nexus 'Restore original Wi-Fi power setting? / Restaurar ajuste de energia Wi-Fi original?')){return}
+    Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Enabled
+    $after=Get-NetAdapterPowerManagement -Name $a.Name
+    if([string]$after.AllowComputerToTurnOffDevice -eq 'Enabled'){Remove-Item -LiteralPath (Get-NexusStateFile 'wifi-power.json');Paint 'Restored and verified / Restaurado y verificado'}else{Paint 'Restore not verified / Restauracion no verificada' Yellow}
+}
+function Save-NexusComparison {
+    if(!$script:baseline){Paint 'Run baseline first / Ejecuta baseline primero' Yellow;return}
+    if(!(Confirm-Nexus 'Save comparison locally? Includes local network data / Guardar comparacion local? Incluye datos de red local.')){return}
+    $data=[ordered]@{Version=$script:version;Before=$script:baseline;After=(Get-NexusSample);Network=(Get-NexusNetwork 3)}
+    $name='comparison-'+[guid]::NewGuid().ToString()+'.json'
+    Save-NexusState $name $data
+    Paint ('Saved / Guardado: '+(Get-NexusStateFile $name))
+}
+function Show-NexusRouterTask($task){
+    switch($task){
+        'channel'{Show-NexusChannels;Paint 'Vendor interface: wireless settings, channel, width / Interfaz del fabricante: Wi-Fi, canal, ancho.'}
+        'dns'{Show-NexusDns;Paint 'Vendor interface: WAN/LAN DNS; save previous settings / Interfaz del fabricante: DNS WAN/LAN; guarda ajustes anteriores.'}
+        'qos'{Show-NexusStability 5;Paint 'Vendor interface: QoS/SQM; measure loaded latency before and after / Interfaz: QoS/SQM; mide latencia con carga antes y despues.'}
+        'devices'{Paint 'The authenticated router client list is more complete than the local cache / La lista autenticada del router es mas completa que la cache local.'}
+        'restart'{Paint 'Use normal reboot, not factory reset; notify connected users / Usa reinicio normal, no restauracion de fabrica; avisa a los usuarios.'}
+        'backup'{Paint 'Use vendor export; keep the backup private because it may contain credentials / Usa exportacion del fabricante; guarda copia privada, puede contener credenciales.'}
+        'firmware'{Paint 'Verify exact model and hardware revision in the official vendor updater / Verifica modelo y revision exactos en actualizador oficial.'}
+    }
+    Open-NexusRouter
+}
+function Show-NexusSupport {
+    Paint 'Interactive remote support / Asistencia remota interactiva'
+    Paint 'Windows Quick Assist requires visible approval on the other computer. Nexus does not install a listener / Asistencia rapida requiere aprobacion visible en el otro equipo. Nexus no instala servicios de acceso.'
+    Open-NexusAssist
+}
+function Show-NexusBackupStatus {
+    foreach($n in @('wifi-power.json','power-plan.json')){
+        $x=Read-NexusState $n
+        if($x){Paint ($n+' : SAVED / GUARDADO');$x|Format-List|Out-Host}else{Paint ($n+' : NONE / SIN COPIA') Gray}
+    }
+    Paint ('Local records folder / Carpeta de registros: '+$script:settingsPath)
+}
+function Save-NexusPowerRecord($before,$after){
+    $old=Read-NexusState 'power-plan.json'
+    if($old -and $old.Changed -eq $before){$before=$old.Previous}
+    Save-NexusState 'power-plan.json' ([pscustomobject]@{Previous=$before;Changed=$after})
+}
+function Undo-NexusSavedPower {
+    $record=Read-NexusState 'power-plan.json'
+    if(!$record){Undo-NexusPower;return}
+    $guidPattern='^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
+    if($record.Previous -notmatch $guidPattern -or $record.Changed -notmatch $guidPattern){Paint 'Invalid saved plan / Plan guardado no valido' Yellow;return}
+    if((Get-NexusActivePower) -ne $record.Changed){Paint 'Current plan changed externally / Plan actual cambiado externamente' Yellow;return}
+    if(!(Confirm-Nexus 'Restore saved power plan? / Restaurar plan de energia guardado?')){return}
+    powercfg.exe /setactive $record.Previous
+    if($LASTEXITCODE -eq 0 -and (Get-NexusActivePower) -eq $record.Previous){
+        Remove-Item -LiteralPath (Get-NexusStateFile 'power-plan.json');$script:previousPower=$null;$script:powerChanged=$null
+        Paint 'Restored and verified / Restaurado y verificado'
+    }else{Paint 'Not verified / No verificado' Yellow}
+}
+function Show-NexusFrameGuide {
+    Show-NexusBottleneck
+    Show-NexusGpu
+    Paint 'Frame rate requires game presentation telemetry. Use the game FPS counter or Windows Game Bar; no estimate is presented as actual FPS / Los FPS requieren telemetria del juego. Usa contador del juego o Game Bar; no se inventan FPS.' Gray
+}
+function Show-NexusCapabilities {
+    Paint 'NEXUS MODULE STATUS / ESTADO DE MODULOS'
+    @(
+        [pscustomobject]@{Module='Local diagnostics';State='Implemented / Programado'}
+        [pscustomobject]@{Module='Wi-Fi repair';State='DNS, DHCP, adapter power with rollback'}
+        [pscustomobject]@{Module='Router';State='Measurements + official admin UI; no model-specific API'}
+        [pscustomobject]@{Module='Remote';State='Interactive Quick Assist; no custom agent'}
+        [pscustomobject]@{Module='Update';State='Check only; manual review and launch'}
+        [pscustomobject]@{Module='FPS';State='Resource indicators, not frame capture'}
+        [pscustomobject]@{Module='Runtime verification';State='Requires Windows test / Requiere prueba Windows'}
+    )|Format-Table -Wrap
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -1399,8 +1534,8 @@ function Show-Catalog($filter=''){
         for($i=$page*$size;$i -lt $end;$i++){
             $e=$matches[$i]
             Paint ('{0,3}. {1,-13} [{2}]' -f ($script:catalog.IndexOf($e)+1),$e.Name,$e.Category)
-            Write-Host ('     EN: '+$e.EN) -ForegroundColor White
-            Write-Host ('     ES: '+$e.ES) -ForegroundColor Gray
+            if($script:language -ne 'es'){Write-Host ('     EN: '+$e.EN) -ForegroundColor White}
+            if($script:language -ne 'en'){Write-Host ('     ES: '+$e.ES) -ForegroundColor Gray}
         }
         $choice=Read-Host '[N] Next / Siguiente  [P] Previous / Anterior  [number] Page  [Q] Exit / Salir'
         if($choice -eq 'q' -or !$choice){break}
@@ -1439,7 +1574,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 577 -or $script:lookup.Count -ne 577){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 583 -or $script:lookup.Count -ne 583){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
@@ -1460,8 +1595,8 @@ try {
         if(!$script:lookup.ContainsKey($name)){Paint ('Unknown command / Comando desconocido: '+$name) Yellow;[void](Read-Host 'Enter to return / Pulsa Enter');continue}
         $e=$script:lookup[$name]
         Paint ('[ NEXUS // '+$name.ToUpperInvariant()+' ]')
-        Write-Host ('EN: '+$e.EN)
-        Write-Host ('ES: '+$e.ES)
+        if($script:language -ne 'es'){Write-Host ('EN: '+$e.EN)}
+        if($script:language -ne 'en'){Write-Host ('ES: '+$e.ES)}
         Write-Host ''
         try {
             if($e.Class){Invoke-Field $e | Out-Host}
@@ -1469,6 +1604,7 @@ try {
             elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
             elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
             elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
+            elseif($name -eq 'lang'){if($argText -in @('es','en','both')){$script:language=$argText;Paint ('Language / Idioma: '+$script:language)}else{Paint 'lang es | en | both' Yellow}}
             elseif($name -eq 'calc'){Invoke-Calc $argText | Out-Host}
             else{& $e.Action | Out-Host}
         }catch{Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
