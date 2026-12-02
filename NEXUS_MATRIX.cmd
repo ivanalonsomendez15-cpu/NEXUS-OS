@@ -10,6 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
+$script:version='3.1'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -859,7 +860,7 @@ function Invoke-NexusAuto {
 }
 function Save-NexusReport($kind){
     if(!(Confirm-Nexus 'Save diagnostic report locally? It may include local IP addresses / Guardar informe local? Puede incluir direcciones IP locales.')){return}
-    $data=[ordered]@{Version='3.1';Created=(Get-Date);Network=(Get-NexusNetwork 5)}
+    $data=[ordered]@{Version=$script:version;Created=(Get-Date);Network=(Get-NexusNetwork 5)}
     if($kind -eq 'combined'){$data.PC=Get-NexusSample}
     $folder=[Environment]::GetFolderPath('MyDocuments')
     if(!$folder){$folder=$env:TEMP}
@@ -990,7 +991,7 @@ function Animate-Rain($full=$false) {
 }
 function Read-Nexus {
     Clear-Host
-    if(!(Console-Ready)){Paint 'NEXUS MATRIX OS 3.1 | 571 COMMANDS';return (Read-Host 'NEXUS@SYSTEM')}
+    if(!(Console-Ready)){Paint ('NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS');return (Read-Host 'NEXUS@SYSTEM')}
     $buffer=''
     $index=$script:history.Count
     $tick=0
@@ -1007,10 +1008,10 @@ function Read-Nexus {
             $rainRows=@((Get-RainLine $w)) + @($rainRows[0..6])
             for($y=0;$y -lt 3;$y++){Write-At 0 $y $rainRows[$y] $(if(($y+$tick)%3 -eq 0){'DarkGreen'}else{$script:tone})}
             Write-At 0 3 ('=' * $w) 'DarkGreen'
-            Write-At 0 4 '     N E X U S   / /   M A T R I X   O S   2.0' $script:tone
+            Write-At 0 4 ('     N E X U S   / /   M A T R I X   O S   '+$script:version) $script:tone
             Write-At 0 5 ('     ONLINE  |  '+$script:catalog.Count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')) 'White'
             Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
-            Write-At 0 7 '     help | find wifi | check | cpu | matrix | stats | exit' 'Gray'
+            Write-At 0 7 '     help | auto | wdoctor | live | matrix | stats | exit' 'Gray'
             Write-At 0 8 ('=' * $w) 'DarkGreen'
             $shown=$buffer
             if($shown.Length -gt ($w-19)){$shown=$shown.Substring($shown.Length-($w-19))}
@@ -1085,7 +1086,7 @@ $oldTitle=$Host.UI.RawUI.WindowTitle
 try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
-    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS 3.1 | 571 COMMANDS'
+    $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
     if($script:catalog.Count -ne 571 -or $script:lookup.Count -ne 571){throw 'Catalog integrity error'}
     while($true){
         $line=Read-Nexus
@@ -1109,7 +1110,7 @@ try {
         Write-Host ''
         try {
             if($e.Class){Invoke-Field $e | Out-Host}
-            elseif($name -eq 'about'){Paint 'NEXUS MATRIX OS 3.1 - Windows diagnostic shell';Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Read-only tools; hardware and Windows support vary. / Diagnostico de solo lectura; depende del equipo y de Windows.'}
+            elseif($name -eq 'about'){Paint ('NEXUS MATRIX OS '+$script:version+' - Windows diagnostic shell');Write-Host 'Not a standalone OS / No es un sistema operativo independiente.';Write-Host 'Diagnostics; changes require consent. Hardware support varies. / Diagnostico; los cambios requieren permiso. Compatibilidad variable.'}
             elseif($name -eq 'stats'){$script:catalog | Group-Object Category | Sort-Object Count -Descending | Format-Table Name,Count | Out-Host;Paint ('TOTAL: '+$script:catalog.Count)}
             elseif($name -eq 'speed'){switch($argText.ToLowerInvariant()){'slow'{$script:delay=130};'normal'{$script:delay=60};'fast'{$script:delay=25};default{Paint 'speed slow | normal | fast' Yellow}};Paint ('Frame delay / Intervalo: '+$script:delay+' ms')}
             elseif($name -eq 'theme'){switch($argText.ToLowerInvariant()){'green'{$script:tone='Green'};'cyan'{$script:tone='Cyan'};'amber'{$script:tone='Yellow'};default{Paint 'theme green | cyan | amber' Yellow}};Paint ('Theme / Tema: '+$script:tone)}
