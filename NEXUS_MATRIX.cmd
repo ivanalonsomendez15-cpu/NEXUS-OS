@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='3.1'
+$script:version='3.2'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -24,26 +24,26 @@ function Add-Field($name,$en,$es,$cat,$cls,$prop) {
     $script:catalog.Add($entry); $script:lookup[$name]=$entry
 }
 Add-Command 'help' 'Show ranked bilingual command catalog' 'Mostrar catalogo bilingue ordenado por utilidad' 'Core' '@help'
-Add-Command 'auto' 'Run integrated network and PC diagnosis' 'Ejecutar diagnostico integrado de red y PC' 'Smart' { Invoke-NexusAuto }
+Add-Command 'auto' 'Run integrated diagnosis and offer targeted repair' 'Diagnostico integrado y oferta de reparacion dirigida' 'Smart' { Invoke-NexusAutoPlus }
 Add-Command 'wdoctor' 'Infer likely network fault from layered tests' 'Inferir causa probable del fallo de red mediante pruebas por capas' 'WiFi' { Show-NexusNetwork }
-Add-Command 'wfix' 'Diagnose and offer a targeted DNS repair with confirmation' 'Diagnosticar y ofrecer reparacion DNS dirigida con confirmacion' 'WiFi' { Invoke-NexusFix }
+Add-Command 'wfix' 'Diagnose and offer DNS cache or DHCP repair' 'Diagnosticar y ofrecer reparacion DNS o DHCP' 'WiFi' { Invoke-NexusNetworkRepair }
 Add-Command 'wdeep' 'Show detailed connectivity and stability results' 'Mostrar conectividad y estabilidad detalladas' 'WiFi' { Show-NexusNetwork 12 }
 Add-Command 'wstable' 'Measure latency, loss and jitter over repeated samples' 'Medir latencia, perdidas y variacion con muestras repetidas' 'WiFi' { Show-NexusStability 20 }
 Add-Command 'wloss' 'Compare packet loss at gateway and public test IP' 'Comparar perdidas en puerta de enlace e IP publica' 'WiFi' { Show-NexusStability 12 }
 Add-Command 'wlag' 'Compare local and internet round-trip times' 'Comparar latencias locales y de Internet' 'WiFi' { Show-NexusStability 8 }
-Add-Command 'wdns' 'Compare system DNS with a fixed public resolver' 'Comparar DNS del sistema con un resolutor publico fijo' 'WiFi' { Show-NexusDns }
+Add-Command 'wdns' 'Compare DNS and offer cache repair when indicated' 'Comparar DNS y ofrecer reparacion de cache si procede' 'WiFi' { Show-NexusDns; Invoke-NexusFix }
 Add-Command 'wchannel' 'Count visible networks by channel and rank 2.4 GHz candidates' 'Contar redes visibles por canal y clasificar candidatos de 2,4 GHz' 'WiFi' { Show-NexusChannels }
 Add-Command 'wsmart' 'Recommend stability changes from measured symptoms' 'Recomendar cambios de estabilidad a partir de sintomas medidos' 'WiFi' { Show-NexusNetwork 8 }
 Add-Command 'wconflict' 'Flag possible local IP configuration conflicts' 'Detectar posibles conflictos de configuracion IP local' 'WiFi' { Show-NexusConflicts }
 Add-Command 'wdriver' 'Correlate wireless adapter errors and driver state' 'Relacionar errores de adaptador inalambrico y estado de controlador' 'WiFi' { Show-NexusDrivers }
-Add-Command 'wboost' 'Recommend Wi-Fi improvements without changing drivers' 'Recomendar mejoras Wi-Fi sin cambiar controladores' 'WiFi' { Show-NexusChannels; Show-NexusDrivers; Show-NexusNetwork 5 }
+Add-Command 'wboost' 'Measure and recommend Wi-Fi tuning and offer targeted repair' 'Medir y recomendar ajustes Wi-Fi y ofrecer reparacion dirigida' 'WiFi' { Show-NexusChannels; Show-NexusDrivers; Invoke-NexusNetworkRepair }
 Add-Command 'wheat' 'Collect labelled signal samples and show a room coverage table' 'Recoger muestras de senal etiquetadas y mostrar tabla de cobertura' 'WiFi' { Add-NexusCoverage }
 Add-Command 'wmap' 'Show recorded room coverage samples' 'Mostrar muestras de cobertura por estancia' 'WiFi' { Show-NexusCoverage }
 Add-Command 'wclear' 'Clear in-memory coverage samples after confirmation' 'Borrar muestras de cobertura en memoria previa confirmacion' 'WiFi' { if(Confirm-Nexus 'Clear coverage samples / Borrar muestras'){ $script:coverage.Clear() } }
 Add-Command 'wreport' 'Export measured network diagnosis to a local report' 'Exportar diagnostico de red medido a informe local' 'WiFi' { Save-NexusReport 'network' }
-Add-Command 'wreset' 'Offer DNS cache cleanup and explain broader reset risks' 'Ofrecer limpieza de cache DNS y explicar riesgos de reinicios amplios' 'Repair' { Invoke-NexusFix }
+Add-Command 'wreset' 'Renew selected local DHCP interface with consent' 'Renovar DHCP de interfaz local elegida con permiso' 'Repair' { Invoke-NexusDhcpRenew }
 Add-Command 'dnsflush' 'Clear local DNS cache after explicit consent' 'Vaciar cache DNS local tras consentimiento explicito' 'Repair' { Invoke-NexusFlush }
-Add-Command 'router' 'Show gateway and supported manual router administration options' 'Mostrar puerta de enlace y opciones manuales de administracion' 'Router' { Show-NexusRouter }
+Add-Command 'router' 'Show gateway and open authorized router admin page with consent' 'Mostrar puerta de enlace y abrir administracion autorizada con permiso' 'Router' { Open-NexusRouter }
 Add-Command 'rinfo' 'Show active gateway and measured response' 'Mostrar puerta de enlace activa y respuesta medida' 'Router' { Show-NexusRouter }
 Add-Command 'rhealth' 'Separate probable local, upstream and DNS faults' 'Distinguir posibles fallos locales, externos y DNS' 'Router' { Show-NexusNetwork 8 }
 Add-Command 'ropt' 'Provide measured router tuning recommendations' 'Proporcionar recomendaciones de ajuste del router basadas en mediciones' 'Router' { Show-NexusChannels; Show-NexusNetwork 5 }
@@ -55,7 +55,7 @@ Add-Command 'rdevices' 'Show only local neighbor cache, not a full device invent
 Add-Command 'rbackup' 'Explain vendor configuration backup requirements' 'Explicar requisitos de copia de configuracion del fabricante' 'Router' { Show-NexusRouter; Paint 'Use authenticated vendor backup menu; no universal export / Usa el menu de copia autenticado del fabricante.' }
 Add-Command 'rfirmware' 'Explain safe vendor firmware identification workflow' 'Explicar identificacion segura del firmware del fabricante' 'Router' { Show-NexusRouter; Paint 'Check model and exact hardware revision in the authenticated vendor interface / Comprueba modelo y revision exacta en su interfaz autenticada.' }
 Add-Command 'rrestart' 'Show manual restart guidance; do not remotely reboot' 'Mostrar pautas de reinicio manual; no reiniciar remotamente' 'Router' { Show-NexusRouter; Paint 'Restart only your router, after notifying users; never reset to factory / Reinicia solo tu router avisando a usuarios; no restaures de fabrica.' }
-Add-Command 'health' 'Score measured PC resource and storage conditions' 'Puntuar estado medido de recursos y almacenamiento' 'Smart' { Show-NexusHealth }
+Add-Command 'health' 'Combine resource and recent event diagnostics' 'Combinar diagnostico de recursos y eventos recientes' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'deephealth' 'Combine resource, storage and event diagnostics' 'Combinar diagnostico de recursos, almacenamiento y eventos' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'predict' 'Compare measurements against a saved in-session baseline' 'Comparar medidas con una referencia guardada en la sesion' 'Smart' { Compare-NexusBaseline }
 Add-Command 'anomaly' 'Flag deviations from baseline, not a security verdict' 'Detectar desviaciones de referencia, no un veredicto de seguridad' 'Smart' { Compare-NexusBaseline }
@@ -66,22 +66,22 @@ Add-Command 'autopilot' 'Monitor measured resource thresholds for ten samples' '
 Add-Command 'bottle' 'Identify resource pressure without claiming exact game bottlenecks' 'Identificar presion de recursos sin afirmar cuellos exactos de juegos' 'Performance' { Show-NexusBottleneck }
 Add-Command 'fpsboost' 'Find CPU and memory pressure and give gaming recommendations' 'Identificar presion CPU y memoria y recomendar mejoras para juegos' 'Performance' { Show-NexusBottleneck; Show-NexusTop }
 Add-Command 'fps' 'Assess gaming resource pressure; no invented FPS' 'Evaluar presion de recursos en juegos; sin inventar FPS' 'Performance' { Show-NexusBottleneck }
-Add-Command 'boost' 'Measure and recommend performance improvements' 'Medir y recomendar mejoras de rendimiento' 'Performance' { Show-NexusHealth; Show-NexusTop }
-Add-Command 'gaming' 'Review resource pressure and available power plans' 'Revisar presion de recursos y planes de energia disponibles' 'Performance' { Show-NexusBottleneck; powercfg.exe /list }
+Add-Command 'boost' 'Measure performance and offer a reversible power adjustment' 'Medir rendimiento y ofrecer ajuste reversible de energia' 'Performance' { Show-NexusHealth; Show-NexusTop; Invoke-NexusGaming }
+Add-Command 'gaming' 'Measure resource pressure and select an existing power plan' 'Medir presion de recursos y elegir plan de energia existente' 'Performance' { Invoke-NexusGaming }
 Add-Command 'bench' 'Run a short measured CPU calculation benchmark' 'Ejecutar prueba breve y medida de calculo CPU' 'Performance' { Invoke-NexusBench }
 Add-Command 'crash' 'Group recent system errors by source and event ID' 'Agrupar errores recientes por origen e identificador' 'Smart' { Show-NexusCrashes }
-Add-Command 'repair' 'Check system integrity after confirmation; no forced changes' 'Comprobar integridad del sistema tras confirmacion; sin cambios forzados' 'Repair' { Invoke-NexusIntegrity }
-Add-Command 'autofix' 'Run diagnosis and offer targeted confirmed repairs' 'Ejecutar diagnostico y ofrecer reparaciones dirigidas confirmadas' 'Repair' { Invoke-NexusAuto; Invoke-NexusFix }
+Add-Command 'repair' 'Check integrity and offer authorized Windows file repair' 'Comprobar integridad y ofrecer reparacion autorizada de archivos Windows' 'Repair' { Invoke-NexusRepairPlus }
+Add-Command 'autofix' 'Diagnose and offer confirmed targeted repairs' 'Diagnosticar y ofrecer reparaciones dirigidas confirmadas' 'Repair' { Invoke-NexusAutoPlus }
 Add-Command 'ultimate' 'Run integrated extended diagnostics' 'Ejecutar diagnostico integrado ampliado' 'Smart' { Invoke-NexusAuto; Show-NexusChannels; Show-NexusCrashes; Show-NexusTop }
-Add-Command 'clean' 'Measure local temporary storage without deleting files' 'Medir almacenamiento temporal local sin borrar archivos' 'Performance' { Show-NexusTemp }
-Add-Command 'rollback' 'Explain which operations are reversible in this version' 'Explicar operaciones reversibles en esta version' 'Repair' { Paint 'Use powerundo to restore the previous power plan. DNS cache regenerates; SFC/DISM repairs are not automatically reversible. / Usa powerundo para restaurar el plan anterior. La cache DNS se regenera; SFC/DISM no se deshacen automaticamente.' }
-Add-Command 'security' 'Summarize firewall and Defender status without disabling protection' 'Resumir cortafuegos y Defender sin desactivar proteccion' 'Security' { Show-NexusSecurity }
+Add-Command 'clean' 'Preview and move old temporary files to recovery folder' 'Previsualizar y mover temporales antiguos a recuperacion' 'Performance' { Invoke-NexusClean }
+Add-Command 'rollback' 'Offer rollback of temporary moves and power plan changes' 'Ofrecer restauracion de temporales y plan de energia' 'Repair' { Undo-NexusClean; Undo-NexusPower }
+Add-Command 'security' 'Review protection and local connection ownership' 'Revisar proteccion y propietarios de conexiones locales' 'Security' { Show-NexusSecurity; Show-NexusConnectionReview }
 Add-Command 'netmap' 'Draw local PC to gateway to public test endpoint status' 'Dibujar estado PC a puerta de enlace a destino publico de prueba' 'WiFi' { Show-NexusTopology }
-Add-Command 'remote' 'Explain authorized remote support options without opening access' 'Explicar asistencia remota autorizada sin abrir accesos' 'Security' { Paint 'Use Windows Quick Assist with explicit consent or managed IT tools. No remote access is enabled / Usa Asistencia rapida con consentimiento o herramientas de TI. No se habilita acceso remoto.' }
+Add-Command 'remote' 'Open interactive Windows Quick Assist with consent' 'Abrir Asistencia rapida interactiva con permiso' 'Security' { Open-NexusAssist }
 Add-Command 'report' 'Export combined local diagnostic results after confirmation' 'Exportar resultados locales combinados tras confirmacion' 'Smart' { Save-NexusReport 'combined' }
 Add-Command 'history' 'Show commands entered in the current session' 'Mostrar comandos introducidos en la sesion actual' 'Core' { $script:history | Select-Object -Last 25 }
 Add-Command 'latency' 'Measure internet and gateway latency distributions' 'Medir distribuciones de latencia de Internet y puerta de enlace' 'WiFi' { Show-NexusStability 15 }
-Add-Command 'wspeed' 'Measure local adapter throughput; not ISP download speed' 'Medir trafico actual del adaptador; no velocidad maxima del operador' 'WiFi' { Show-NexusThroughput }
+Add-Command 'wspeed' 'Measure short internet download throughput with consent' 'Medir descarga breve de Internet con consentimiento' 'WiFi' { Invoke-NexusDownloadTest }
 Add-Command 'rtt' 'Measure gateway latency statistics' 'Medir estadisticas de latencia de puerta de enlace' 'WiFi' { $g=Get-NexusGateway;if($g){Measure-NexusPing $g 15 | Format-List}else{Paint 'No gateway / Sin puerta de enlace' Yellow} }
 Add-Command 'loss' 'Measure public test endpoint packet loss' 'Medir perdidas hacia destino publico de prueba' 'WiFi' { Measure-NexusPing '1.1.1.1' 15 | Format-List }
 Add-Command 'soundfx' 'Toggle optional startup and command confirmation sound' 'Alternar sonido opcional de arranque y confirmacion' 'Core' { $script:sound=-not $script:sound; Paint ('Sound / Sonido: '+$script:sound) }
@@ -95,6 +95,11 @@ Add-Command 'gpulive' 'Sample actual Windows GPU engine utilization when availab
 Add-Command 'nettrend' 'Monitor gateway and public latency across five windows' 'Supervisar latencia de puerta de enlace e Internet en cinco intervalos' 'WiFi' { for($i=1;$i -le 5;$i++){Paint ('Window / Intervalo '+$i); Show-NexusStability 3} }
 Add-Command 'disktrend' 'Measure live disk read and write throughput' 'Medir lectura y escritura de disco en directo' 'Performance' { Show-NexusDiskTrend }
 Add-Command 'hash' 'Calculate SHA256 of a user-selected local file' 'Calcular SHA256 de un archivo local seleccionado' 'Security' { $f=Read-Host 'Local file path / Ruta local'; if(Test-Path -LiteralPath $f -PathType Leaf){Get-FileHash -LiteralPath $f -Algorithm SHA256|Format-List}else{Paint 'File not found / Archivo no encontrado' Yellow} }
+Add-Command 'cleanundo' 'Restore temporary files moved by Nexus in this session' 'Restaurar temporales movidos por Nexus en esta sesion' 'Repair' { Undo-NexusClean }
+Add-Command 'pending' 'Check applicable Windows updates without installing' 'Consultar actualizaciones aplicables sin instalar' 'Security' { Show-NexusPending }
+Add-Command 'connreview' 'Review local established connections and process owners' 'Revisar conexiones locales establecidas y sus procesos' 'Security' { Show-NexusConnectionReview }
+Add-Command 'update' 'Check published Nexus version without executing downloads' 'Consultar version publicada de Nexus sin ejecutar descargas' 'Core' { Show-NexusUpdateInfo }
+Add-Command 'traffic' 'Measure current network adapter traffic' 'Medir trafico actual de adaptadores' 'WiFi' { Show-NexusThroughput }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -599,7 +604,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=71
+$script:advancedCount=76
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -936,6 +941,210 @@ function Show-NexusDiskTrend {
     }
 }
 
+
+$script:dashJob=$null
+$script:dashData=$null
+$script:dashNext=[datetime]::MinValue
+$script:tempMoves=New-Object 'System.Collections.Generic.List[object]'
+$script:powerSnapshot=$null
+function Test-NexusAdmin {
+    return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+function Start-NexusBoot {
+    if(!(Console-Ready)){return}
+    Clear-Host
+    $steps=@('CATALOG / CATALOGO','MATRIX RENDERER / MOTOR MATRIX','LOCAL DIAGNOSTICS / DIAGNOSTICO LOCAL','CONSENT GUARD / CONTROL DE PERMISOS','READY / LISTO')
+    for($i=0;$i -lt $steps.Count;$i++){
+        Write-At 0 1 (Get-RainLine ([Math]::Min(100,[Console]::WindowWidth-2))) 'DarkGreen'
+        Write-At 0 3 '     N E X U S  //  M A T R I X' $script:tone
+        Write-At 0 5 ('     ['+('#'*(4*($i+1)))+('.'*(20-4*($i+1)))+']') $script:tone
+        Write-At 0 7 ('     '+$steps[$i]) 'White'
+        Start-Sleep -Milliseconds 100
+    }
+    Clear-Host
+}
+function Update-NexusDashboard {
+    try{
+        if($script:dashJob -and $script:dashJob.State -in @('Completed','Failed','Stopped')){
+            $result=@(Receive-Job -Job $script:dashJob -ErrorAction SilentlyContinue)
+            if($result.Count){$script:dashData=$result[-1]}
+            Remove-Job -Job $script:dashJob -Force -ErrorAction SilentlyContinue
+            $script:dashJob=$null
+            $script:dashNext=(Get-Date).AddSeconds(4)
+        }
+        if(!$script:dashJob -and (Get-Date) -ge $script:dashNext){
+            $script:dashJob=Start-Job -ScriptBlock {
+                $ErrorActionPreference='SilentlyContinue'
+                $cpu=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average
+                $o=Get-CimInstance Win32_OperatingSystem
+                $ram=$null;if($o.TotalVisibleMemorySize){$ram=[math]::Round(100*(1-$o.FreePhysicalMemory/$o.TotalVisibleMemorySize),1)}
+                $gpu=$null
+                $eng=@(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine|Where-Object {$null -ne $_.UtilizationPercentage})
+                if($eng.Count){$gpu=($eng|Measure-Object UtilizationPercentage -Maximum).Maximum}
+                $gateway=Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0'|Where-Object {$_.NextHop -ne '0.0.0.0'}|Sort-Object RouteMetric|Select-Object -First 1
+                $rtt=$null
+                if($gateway){$p=New-Object Net.NetworkInformation.Ping;try{$x=$p.Send($gateway.NextHop,600);if($x.Status -eq 'Success'){$rtt=$x.RoundtripTime}}catch{}finally{$p.Dispose()}}
+                [pscustomobject]@{CPU=$cpu;RAM=$ram;GPU=$gpu;Gateway=[bool]$gateway;RTT=$rtt;At=(Get-Date)}
+            }
+        }
+    }catch{$script:dashNext=(Get-Date).AddSeconds(10)}
+}
+function Stop-NexusDashboard {
+    if($script:dashJob){Stop-Job -Job $script:dashJob -ErrorAction SilentlyContinue;Remove-Job -Job $script:dashJob -Force -ErrorAction SilentlyContinue;$script:dashJob=$null}
+}
+function Format-NexusGauge($name,$value,$width=12){
+    if($null -eq $value){return ('{0,-10} --% [{1}]' -f $name,('.'*$width))}
+    $fill=[math]::Max(0,[math]::Min($width,[int]($value*$width/100)))
+    return ('{0,-10} {1,5}% [{2}{3}]' -f $name,[math]::Round($value,1),('#'*$fill),('.'*($width-$fill)))
+}
+function Show-NexusDashboardLines {
+    $d=$script:dashData
+    if($d -and ((Get-Date)-[datetime]$d.At).TotalSeconds -gt 30){$d=$null}
+    Write-At 0 6 (Format-NexusGauge 'CPU' $d.CPU) $script:tone
+    Write-At 0 7 (Format-NexusGauge 'RAM' $d.RAM) $script:tone
+    Write-At 0 8 (Format-NexusGauge 'GPU engine' $d.GPU) $script:tone
+    $net=if(!$d){'SAMPLING / MIDIENDO'}elseif($d.Gateway){'GATEWAY FOUND / PUERTA DETECTADA'}else{'NO GATEWAY / SIN PUERTA'}
+    $rtt=if($null -ne $d.RTT){[string]$d.RTT+' ms'}else{'N/A'}
+    Write-At 0 9 ('NET: '+$net+' | GW RTT: '+$rtt) 'White'
+}
+function Invoke-NexusDownloadTest {
+    if(!(Confirm-Nexus 'Download up to 5 MB from Cloudflare for a single-stream test? / Descargar hasta 5 MB de Cloudflare para medir?')){return}
+    $temp=[IO.Path]::GetTempFileName()
+    try{
+        $sw=[Diagnostics.Stopwatch]::StartNew()
+        $out=& curl.exe --fail --silent --show-error --max-time 25 --max-filesize 5000000 -o $temp 'https://speed.cloudflare.com/__down?bytes=5000000'
+        $code=$LASTEXITCODE;$sw.Stop()
+        $bytes=(Get-Item -LiteralPath $temp).Length
+        if($code -ne 0 -or $bytes -ne 5000000){Paint 'Incomplete transfer / Descarga incompleta' Yellow;return}
+        [pscustomobject]@{Bytes=$bytes;Seconds=[math]::Round($sw.Elapsed.TotalSeconds,2);DownloadMbps=[math]::Round($bytes*8/1e6/[math]::Max(.001,$sw.Elapsed.TotalSeconds),2)}
+        Paint 'Single short download, not maximum ISP speed or upload / Descarga breve individual, no velocidad maxima ni subida.' Gray
+    }finally{Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue}
+}
+function Invoke-NexusDhcpRenew {
+    if(!(Test-NexusAdmin)){Paint 'Administrator required / Requiere administrador' Yellow;return}
+    $items=@(Get-NetIPInterface -AddressFamily IPv4 | Where-Object {$_.Dhcp -eq 'Enabled' -and $_.ConnectionState -eq 'Connected' -and $_.InterfaceAlias -notlike '*Loopback*'})
+    if(!$items.Count){Paint 'No active DHCP interfaces / Sin interfaces DHCP activas' Yellow;return}
+    for($i=0;$i -lt $items.Count;$i++){Write-Host ('{0}. {1}' -f ($i+1),$items[$i].InterfaceAlias)}
+    $choice=Read-Host 'Local interface number / Numero de interfaz local'
+    if($choice -notmatch '^\d{1,3}$' -or [int]$choice -lt 1 -or [int]$choice -gt $items.Count){Paint 'Invalid choice / Opcion no valida' Yellow;return}
+    $adapter=$items[[int]$choice-1]
+    if(!(Confirm-Nexus ('Renew DHCP on '+$adapter.InterfaceAlias+'? Connection may briefly change / Renovar DHCP? Puede cambiar la conexion.'))){return}
+    $before=Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    Write-Progress -Activity 'DHCP renewal / Renovacion DHCP' -Status 'Running / Ejecutando' -PercentComplete 35
+    try{
+        & ipconfig.exe /renew $adapter.InterfaceAlias
+        $code=$LASTEXITCODE
+        $after=Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+        [pscustomobject]@{Before=($before.IPAddress -join ',');After=($after.IPAddress -join ',');ExitCode=$code}|Format-List
+        if($code -ne 0){Paint 'Renewal failed / Renovacion fallida' Yellow}
+    }finally{Write-Progress -Activity 'DHCP renewal / Renovacion DHCP' -Completed}
+}
+function Invoke-NexusNetworkRepair {
+    $before=Get-NexusNetwork 4
+    Paint $before.Finding Yellow
+    if(!$before.SystemDNS.Success -and ($before.PublicDNS.Success -or $before.Tcp443)){Invoke-NexusFlush}
+    elseif(!$before.Gateway -or $before.LinkLocalCount -gt 0){Invoke-NexusDhcpRenew}
+    else{Paint 'No evidence for a targeted repair / Sin indicios de reparacion dirigida. Check physical link and provider / Revisa enlace y operador.'}
+    $after=Get-NexusNetwork 4
+    @($before,$after)|Select-Object Timestamp,Gateway,Tcp443,@{n='DNS';e={$_.SystemDNS.Success}},Finding|Format-Table -Wrap
+}
+function Invoke-NexusClean {
+    $root=[IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+    $cutoff=(Get-Date).AddDays(-14)
+    $files=@(Get-ChildItem -LiteralPath $root -File -ErrorAction SilentlyContinue | Where-Object {$_.LastWriteTime -lt $cutoff -and $_.Extension -in @('.tmp','.temp') -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)} | Select-Object -First 200)
+    if(!$files.Count){Paint 'No eligible old temporary files / Sin temporales antiguos elegibles';return}
+    $size=($files|Measure-Object Length -Sum).Sum
+    $files|Select-Object -First 20 Name,Length,LastWriteTime|Format-Table|Out-Host
+    Paint ('Candidates / Candidatos: '+$files.Count+' | MB: '+[math]::Round($size/1MB,2))
+    if(!(Confirm-Nexus 'Move these old temporary files to a local recovery folder? No permanent deletion / Mover temporales antiguos a carpeta de recuperacion? Sin borrado permanente.')){return}
+    $folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('NexusRecovery\'+[guid]::NewGuid().ToString())
+    [void](New-Item -ItemType Directory -Path $folder -Force)
+    $moved=0
+    foreach($f in $files){
+        try{
+            $dest=Join-Path $folder $f.Name
+            Move-Item -LiteralPath $f.FullName -Destination $dest -ErrorAction Stop
+            $script:tempMoves.Add([pscustomobject]@{From=$f.FullName;To=$dest;Bytes=$f.Length});$moved++
+        }catch{}
+    }
+    $script:tempMoves|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $folder 'manifest.json') -Encoding UTF8
+    Paint ('Moved / Movidos: '+$moved+' | Recovery / Recuperacion: '+$folder)
+    Paint 'Use cleanundo in this session. Files remain on disk until you remove them yourself / Usa cleanundo en esta sesion. No se libera espacio hasta su eliminacion.' Gray
+}
+function Undo-NexusClean {
+    if(!$script:tempMoves.Count){Paint 'No moves recorded in this session / Sin movimientos de esta sesion';return}
+    if(!(Confirm-Nexus 'Restore moved temporary files without overwriting existing files? / Restaurar temporales sin sobrescribir?')){return}
+    foreach($e in @($script:tempMoves.ToArray())){
+        if((Test-Path -LiteralPath $e.To -PathType Leaf) -and !(Test-Path -LiteralPath $e.From)){
+            try{Move-Item -LiteralPath $e.To -Destination $e.From -ErrorAction Stop;[void]$script:tempMoves.Remove($e)}catch{}
+        }
+    }
+    Paint ('Remaining / Pendientes: '+$script:tempMoves.Count)
+}
+function Show-NexusPending {
+    if(!(Confirm-Nexus 'Query Windows Update for applicable updates? No installation / Consultar Windows Update? Sin instalar.')){return}
+    try{
+        $session=New-Object -ComObject Microsoft.Update.Session
+        $searcher=$session.CreateUpdateSearcher()
+        $result=$searcher.Search('IsInstalled=0 and IsHidden=0')
+        $result.Updates|Select-Object -First 30 Title,IsDownloaded|Format-Table -Wrap
+        Paint ('Applicable updates / Actualizaciones aplicables: '+$result.Updates.Count)
+    }catch{Paint ('Windows Update unavailable / No disponible: '+$_.Exception.Message) Yellow}
+}
+function Show-NexusConnectionReview {
+    $rows=foreach($c in (Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue|Select-Object -First 80)){
+        $p=Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue
+        [pscustomobject]@{Process=$p.ProcessName;PID=$c.OwningProcess;Remote=$c.RemoteAddress;Port=$c.RemotePort}
+    }
+    $rows|Format-Table -AutoSize
+    Paint 'Review only: remote addresses and unusual ports do not prove malware / Solo revision: direcciones y puertos no demuestran malware.' Gray
+}
+function Open-NexusRouter {
+    Show-NexusRouter
+    $g=Get-NexusGateway
+    if(!$g){return}
+    $ip=$null
+    if(![Net.IPAddress]::TryParse($g,[ref]$ip)){return}
+    $b=$ip.GetAddressBytes()
+    if($b.Length -ne 4 -or !(($b[0] -eq 10) -or ($b[0] -eq 192 -and $b[1] -eq 168) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31))){Paint 'Not a private IPv4 gateway / No es puerta IPv4 privada';return}
+    if(Confirm-Nexus 'Open normal HTTPS router admin page for your authorized router? / Abrir pagina HTTPS de tu router autorizado?'){Start-Process ('https://'+$g)}
+}
+function Open-NexusAssist {
+    if(!(Confirm-Nexus 'Open Windows Quick Assist for interactive, consent-based support? / Abrir Asistencia rapida con consentimiento interactivo?')){return}
+    try{Start-Process 'ms-quick-assist:' -ErrorAction Stop}catch{Paint 'Quick Assist not installed or protocol unavailable / Asistencia rapida no instalada o protocolo no disponible' Yellow}
+}
+function Invoke-NexusAutoPlus {
+    $stages=@('NETWORK / RED','RESOURCE HEALTH / RECURSOS','SYSTEM ERRORS / ERRORES','SECURITY / SEGURIDAD')
+    for($i=0;$i -lt $stages.Count;$i++){
+        Write-Progress -Activity 'NEXUS AUTO' -Status $stages[$i] -PercentComplete ($i*25)
+        Paint ('['+($i+1)+'/4] '+$stages[$i])
+        try{switch($i){0{Show-NexusNetwork 4};1{Show-NexusHealth};2{Show-NexusCrashes};3{Show-NexusSecurity}}}catch{Paint $_.Exception.Message Yellow}
+    }
+    Write-Progress -Activity 'NEXUS AUTO' -Completed
+    if(Confirm-Nexus 'Evaluate targeted local network repairs? / Evaluar reparaciones locales dirigidas?'){Invoke-NexusNetworkRepair}
+    Paint 'Other optional repairs: repair, gaming, clean / Otras reparaciones opcionales: repair, gaming, clean' Gray
+}
+function Invoke-NexusRepairPlus {
+    Invoke-NexusIntegrity
+    if(Confirm-Nexus 'Offer Windows protected-file repair? / Ofrecer reparacion de archivos protegidos?'){Invoke-NexusWindowsRepair 'sfc'}
+}
+function Invoke-NexusGaming {
+    Show-NexusBottleneck
+    $script:baseline=Get-NexusSample
+    if(Confirm-Nexus 'Review and select an existing local power plan? / Revisar y seleccionar plan de energia local?'){Invoke-NexusPower}
+    Compare-NexusBaseline|Out-Host
+}
+function Show-NexusUpdateInfo {
+    try{
+        $uri='https://raw.githubusercontent.com/ivanalonsomendez15-cpu/NEXUS-OS/main/NEXUS_MATRIX.cmd'
+        $res=Invoke-WebRequest -UseBasicParsing -Uri $uri -TimeoutSec 15
+        $m=[regex]::Match([string]$res.Content,"(?m)^\x24script:version='([0-9.]+)'")
+        if(!$m.Success){Paint 'Remote version not found / Version remota no encontrada' Yellow;return}
+        Paint ('Current / Actual: '+$script:version+' | Published / Publicada: '+$m.Groups[1].Value)
+        Paint 'Use the original CMD download and review procedure to update / Usa los comandos originales de descarga y revision para actualizar.' Gray
+    }catch{Paint ('Update check unavailable / Comprobacion no disponible: '+$_.Exception.Message) Yellow}
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -1010,20 +1219,38 @@ function Read-Nexus {
             Write-At 0 3 ('=' * $w) 'DarkGreen'
             Write-At 0 4 ('     N E X U S   / /   M A T R I X   O S   '+$script:version) $script:tone
             Write-At 0 5 ('     ONLINE  |  '+$script:catalog.Count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')) 'White'
-            Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
-            Write-At 0 7 '     help | auto | wdoctor | live | matrix | stats | exit' 'Gray'
-            Write-At 0 8 ('=' * $w) 'DarkGreen'
+            if($h -ge 18){
+                Update-NexusDashboard
+                Show-NexusDashboardLines
+                Write-At 0 10 ('=' * $w) 'DarkGreen'
+                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | TAB COMPLETE | MATRIX | EXIT' 'Gray'
+                $promptRow=12
+            }else{
+                Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
+                Write-At 0 7 '     help | auto | wdoctor | live | matrix | stats | exit' 'Gray'
+                Write-At 0 8 ('=' * $w) 'DarkGreen'
+                $promptRow=9
+            }
             $shown=$buffer
             if($shown.Length -gt ($w-19)){$shown=$shown.Substring($shown.Length-($w-19))}
             $cursor=if($tick%12 -lt 6){'_'}else{' '}
-            Write-At 0 9 ('NEXUS@SYSTEM > '+$shown+$cursor) $script:tone
-            for($y=10;$y -lt [Math]::Min($h-1,15);$y++){Write-At 0 $y $rainRows[$y-7] 'DarkGreen'}
+            Write-At 0 $promptRow ('NEXUS@SYSTEM > '+$shown+$cursor) $script:tone
+            for($y=$promptRow+1;$y -lt [Math]::Min($h-1,$promptRow+16);$y++){Write-At 0 $y $rainRows[($y-$promptRow-1)%8] 'DarkGreen'}
             while([Console]::KeyAvailable){
                 $k=[Console]::ReadKey($true)
                 switch($k.Key){
                     'Enter' {return $buffer}
                     'Backspace' {if($buffer.Length){$buffer=$buffer.Substring(0,$buffer.Length-1)}}
                     'Escape' {$buffer=''}
+                    'F1' {return 'help'}
+                    'F2' {return 'auto'}
+                    'F3' {return 'live'}
+                    'Tab' {
+                        if($buffer -and $buffer -notmatch '\s'){
+                            $suggest=@($script:catalog|Where-Object {$_.Name.StartsWith($buffer,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1)
+                            if($suggest.Count){$buffer=$suggest[0].Name}
+                        }
+                    }
                     'UpArrow' {if($index -gt 0){$index--; $buffer=$script:history[$index]}}
                     'DownArrow' {if($index -lt $script:history.Count-1){$index++;$buffer=$script:history[$index]}else{$index=$script:history.Count;$buffer=''}}
                     default {if(-not [char]::IsControl($k.KeyChar) -and $buffer.Length -lt 240){$buffer+=$k.KeyChar}}
@@ -1087,13 +1314,16 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 571 -or $script:lookup.Count -ne 571){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 576 -or $script:lookup.Count -ne 576){throw 'Catalog integrity error'}
+    Start-NexusBoot
     while($true){
         $line=Read-Nexus
+        Stop-NexusDashboard
         if($null -eq $line){break}
         $line=$line.Trim()
         if(!$line){continue}
         $script:history.Add($line)
+        if($script:sound){try{[Console]::Beep(880,45)}catch{}}
         $parts=$line -split '\s+',2
         $name=$parts[0].ToLowerInvariant()
         $argText=if($parts.Count -gt 1){$parts[1]}else{''}
@@ -1120,6 +1350,7 @@ try {
         Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')
     }
 }finally{
+    Stop-NexusDashboard
     $Host.UI.RawUI.ForegroundColor=$oldFg
     $Host.UI.RawUI.BackgroundColor=$oldBg
     $Host.UI.RawUI.WindowTitle=$oldTitle
