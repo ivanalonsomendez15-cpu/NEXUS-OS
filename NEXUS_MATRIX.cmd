@@ -100,6 +100,7 @@ Add-Command 'pending' 'Check applicable Windows updates without installing' 'Con
 Add-Command 'connreview' 'Review local established connections and process owners' 'Revisar conexiones locales establecidas y sus procesos' 'Security' { Show-NexusConnectionReview }
 Add-Command 'update' 'Check published Nexus version without executing downloads' 'Consultar version publicada de Nexus sin ejecutar descargas' 'Core' { Show-NexusUpdateInfo }
 Add-Command 'traffic' 'Measure current network adapter traffic' 'Medir trafico actual de adaptadores' 'WiFi' { Show-NexusThroughput }
+Add-Command 'panel' 'Open native graphical Matrix dashboard with measured telemetry' 'Abrir panel grafico Matrix nativo con telemetria medida' 'Core' { Show-NexusPanel }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -604,7 +605,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=76
+$script:advancedCount=77
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -1145,6 +1146,129 @@ function Show-NexusUpdateInfo {
     }catch{Paint ('Update check unavailable / Comprobacion no disponible: '+$_.Exception.Message) Yellow}
 }
 
+
+function Show-NexusPanel {
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $form=New-Object Windows.Forms.Form
+    $form.Text='NEXUS MATRIX OS '+$script:version+' | LIVE DASHBOARD'
+    $form.ClientSize=New-Object Drawing.Size(1040,680)
+    $form.MinimumSize=New-Object Drawing.Size(760,560)
+    $form.StartPosition='CenterScreen'
+    $form.BackColor=[Drawing.Color]::FromArgb(0,4,0)
+    $form.ForeColor=[Drawing.Color]::Lime
+    $form.Font=New-Object Drawing.Font('Consolas',11)
+    $canvas=New-Object Windows.Forms.Panel
+    $canvas.Dock='Fill'
+    $form.Controls.Add($canvas)
+    $ctx=[pscustomobject]@{Data=$null;Job=$null;Next=[datetime]::MinValue;Tick=0;Rows=@();History=(New-Object 'System.Collections.Generic.List[double]')}
+    $rand=New-Object Random
+    $green=[Drawing.Color]::FromArgb(15,240,92)
+    $dark=[Drawing.Color]::FromArgb(2,50,17)
+    $white=[Drawing.Color]::FromArgb(190,255,207)
+    $big=New-Object Drawing.Font('Consolas',44,[Drawing.FontStyle]::Bold)
+    $medium=New-Object Drawing.Font('Consolas',14,[Drawing.FontStyle]::Bold)
+    $small=New-Object Drawing.Font('Consolas',10)
+    $pen=New-Object Drawing.Pen($dark,1)
+    $fg=New-Object Drawing.SolidBrush($green)
+    $dim=New-Object Drawing.SolidBrush($dark)
+    $text=New-Object Drawing.SolidBrush($white)
+    $bg=New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(235,0,9,3))
+    $timer=New-Object Windows.Forms.Timer
+    $timer.Interval=100
+    $paint={
+        param($sender,$event)
+        $g=$event.Graphics;$w=$canvas.ClientSize.Width;$h=$canvas.ClientSize.Height
+        $g.Clear([Drawing.Color]::FromArgb(0,4,0))
+        $g.TextRenderingHint=[Drawing.Text.TextRenderingHint]::ClearTypeGridFit
+        for($x=0;$x -lt $w;$x+=18){
+            $offset=($ctx.Tick*12+$x*13)%([Math]::Max(1,$h))
+            for($j=0;$j -lt 12;$j++){
+                $y=($offset-$j*16+$h*2)%$h
+                $g.DrawString([string]($rand.Next(2)),$small,$dim,[single]$x,[single]$y)
+            }
+        }
+        $title='N E X U S'
+        $g.DrawString('CORE / NUCLEO     LIVE TELEMETRY / TELEMETRIA REAL',$small,$fg,18,14)
+        $g.DrawString((Get-Date -Format 'HH:mm:ss'),$small,$text,($w-104),14)
+        $ts=$g.MeasureString($title,$big)
+        $g.DrawString($title,$big,$fg,[single](($w-$ts.Width)/2),48)
+        $sub='MATRIX OS // '+$script:version+' // '+$script:catalog.Count+' COMMANDS'
+        $sz=$g.MeasureString($sub,$medium)
+        $g.DrawString($sub,$medium,$text,[single](($w-$sz.Width)/2),124)
+        $cw=[int](($w-54)/2);$ch=93
+        $d=$ctx.Data
+        $values=@($d.CPU,$d.RAM,$d.GPU,$d.RTT)
+        $labels=@('CPU LOAD / CARGA CPU','RAM USED / RAM USADA','GPU BUSIEST ENGINE / MOTOR GPU','GATEWAY RTT / LATENCIA LOCAL')
+        for($i=0;$i -lt 4;$i++){
+            $cx=18+($i%2)*($cw+18);$cy=164+[math]::Floor($i/2)*($ch+12)
+            $g.FillRectangle($bg,[int]$cx,[int]$cy,$cw,$ch)
+            $g.DrawRectangle($pen,[int]$cx,[int]$cy,$cw,$ch)
+            $g.DrawString($labels[$i],$small,$fg,[single]($cx+10),[single]($cy+9))
+            $v=$values[$i];$line='N/A / MIDIENDO'
+            if($null -ne $v){
+                $unit=if($i -eq 3){' ms'}else{'%'}
+                $line=([math]::Round([double]$v,1)).ToString()+$unit
+            }
+            $g.DrawString($line,$medium,$text,[single]($cx+10),[single]($cy+31))
+            $g.FillRectangle($dim,[int]($cx+10),[int]($cy+65),($cw-20),8)
+            if($null -ne $v -and $i -lt 3){$bar=[int](($cw-20)*[math]::Min(100,[math]::Max(0,[double]$v))/100);if($bar -gt 0){$g.FillRectangle($fg,[int]($cx+10),[int]($cy+65),$bar,8)}}
+        }
+        $cy=382;$chartH=[Math]::Max(50,$h-460)
+        $g.FillRectangle($bg,18,$cy,($w-36),$chartH)
+        $g.DrawRectangle($pen,18,$cy,($w-36),$chartH)
+        $g.DrawString('CPU HISTORY / HISTORIAL CPU',$small,$fg,30,($cy+8))
+        if($ctx.History.Count -gt 1){
+            for($i=1;$i -lt $ctx.History.Count;$i++){
+                $x1=30+($w-60)*($i-1)/29;$x2=30+($w-60)*$i/29
+                $y1=$cy+$chartH-10-($chartH-35)*$ctx.History[$i-1]/100
+                $y2=$cy+$chartH-10-($chartH-35)*$ctx.History[$i]/100
+                $g.DrawLine($pen,[single]$x1,[single]$y1,[single]$x2,[single]$y2)
+            }
+        }
+        $net=if(!$d){'SAMPLING / MIDIENDO'}elseif($d.Gateway){'GATEWAY DETECTED / PUERTA DETECTADA'}else{'NO GATEWAY / SIN PUERTA'}
+        $g.DrawString($net+'  |  ESC: RETURN / VOLVER',$small,$fg,18,($h-42))
+        $g.DrawString('GPU = busiest reported engine; latency = local gateway. / GPU = motor mas ocupado; latencia local.',$small,$text,18,($h-22))
+    }.GetNewClosure()
+    $canvas.Add_Paint($paint)
+    $timer.Add_Tick({
+        $ctx.Tick++
+        try{
+            if($ctx.Job -and $ctx.Job.State -in @('Completed','Failed','Stopped')){
+                $result=@(Receive-Job $ctx.Job -ErrorAction SilentlyContinue)
+                if($result.Count){
+                    $ctx.Data=$result[-1]
+                    if($null -ne $ctx.Data.CPU){if($ctx.History.Count -ge 30){$ctx.History.RemoveAt(0)};$ctx.History.Add([double]$ctx.Data.CPU)}
+                }
+                Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue
+                $ctx.Job=$null
+                $ctx.Next=(Get-Date).AddSeconds(3)
+            }
+            if(!$ctx.Job -and (Get-Date) -ge $ctx.Next){
+                $ctx.Job=Start-Job -ScriptBlock {
+                    $ErrorActionPreference='SilentlyContinue'
+                    $cpu=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average
+                    $o=Get-CimInstance Win32_OperatingSystem;$ram=$null
+                    if($o.TotalVisibleMemorySize){$ram=[math]::Round(100*(1-$o.FreePhysicalMemory/$o.TotalVisibleMemorySize),1)}
+                    $eng=@(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine|Where-Object {$null -ne $_.UtilizationPercentage})
+                    $gpu=$null;if($eng.Count){$gpu=($eng|Measure-Object UtilizationPercentage -Maximum).Maximum}
+                    $route=Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0'|Where-Object {$_.NextHop -ne '0.0.0.0'}|Sort-Object RouteMetric|Select-Object -First 1
+                    $rtt=$null
+                    if($route){$ping=New-Object Net.NetworkInformation.Ping;try{$reply=$ping.Send($route.NextHop,600);if($reply.Status -eq 'Success'){$rtt=$reply.RoundtripTime}}catch{}finally{$ping.Dispose()}}
+                    [pscustomobject]@{CPU=$cpu;RAM=$ram;GPU=$gpu;RTT=$rtt;Gateway=[bool]$route}
+                }
+            }
+        }catch{$ctx.Next=(Get-Date).AddSeconds(10)}
+        $canvas.Invalidate()
+    }.GetNewClosure())
+    $form.KeyPreview=$true
+    $form.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::Escape){$sender.Close()}})
+    try{$timer.Start();[void]$form.ShowDialog()}finally{
+        $timer.Stop()
+        if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue}
+        foreach($obj in @($timer,$pen,$fg,$dim,$text,$bg,$big,$medium,$small,$form)){$obj.Dispose()}
+    }
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -1223,7 +1347,7 @@ function Read-Nexus {
                 Update-NexusDashboard
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
-                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | TAB COMPLETE | MATRIX | EXIT' 'Gray'
+                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | F4 PANEL | TAB COMPLETE | EXIT' 'Gray'
                 $promptRow=12
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
@@ -1245,6 +1369,7 @@ function Read-Nexus {
                     'F1' {return 'help'}
                     'F2' {return 'auto'}
                     'F3' {return 'live'}
+                    'F4' {return 'panel'}
                     'Tab' {
                         if($buffer -and $buffer -notmatch '\s'){
                             $suggest=@($script:catalog|Where-Object {$_.Name.StartsWith($buffer,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1)
@@ -1314,7 +1439,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 576 -or $script:lookup.Count -ne 576){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 577 -or $script:lookup.Count -ne 577){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
