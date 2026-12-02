@@ -12,6 +12,7 @@ $script:tone='Green'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
+$script:rng=New-Object System.Random
 function Add-Command($name,$en,$es,$cat,$action) {
     $entry=[pscustomobject]@{Name=$name;EN=$en;ES=$es;Category=$cat;Action=$action;Class='';Property=''}
     $script:catalog.Add($entry); $script:lookup[$name]=$entry
@@ -523,7 +524,7 @@ Add-Field 'n15' 'Show network adapter: last reset time' 'Mostrar adaptador de re
 function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $color }
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
-    for($i=0;$i -lt $width;$i++){if((Get-Random -Maximum 5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[(Get-Random -Maximum $script:rainChars.Length)])}}
+    for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
     $builder.ToString()
 }
 function Console-Ready {
@@ -561,8 +562,8 @@ function Animate-Rain($full=$false) {
                     if($row -eq 0){continue}
                     try {
                         [Console]::SetCursorPosition([Console]::WindowLeft+$x,[Console]::WindowTop+$row)
-                        if($d -eq 0){[Console]::ForegroundColor='White';[Console]::Write($script:rainChars[(Get-Random -Maximum $script:rainChars.Length)])}
-                        elseif($d -eq 1){[Console]::ForegroundColor=$script:tone;[Console]::Write($script:rainChars[(Get-Random -Maximum $script:rainChars.Length)])}
+                        if($d -eq 0){[Console]::ForegroundColor='White';[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
+                        elseif($d -eq 1){[Console]::ForegroundColor=$script:tone;[Console]::Write($script:rainChars[$script:rng.Next($script:rainChars.Length)])}
                         else{[Console]::Write(' ')}
                     }catch{}
                 }
@@ -579,6 +580,7 @@ function Read-Nexus {
     $buffer=''
     $index=$script:history.Count
     $tick=0
+    $rainRows=@('','','','','','','','')
     $oldCursor=[Console]::CursorVisible
     try {
         [Console]::CursorVisible=$false
@@ -587,7 +589,8 @@ function Read-Nexus {
             if($w -lt 30){return (Read-Host 'NEXUS')}
             $h=[Console]::WindowHeight
             if($h -lt 13){return (Read-Host 'NEXUS')}
-            for($y=0;$y -lt 3;$y++){Write-At 0 $y (Get-RainLine $w) $(if(($y+$tick)%3 -eq 0){'DarkGreen'}else{$script:tone})}
+            $rainRows=@((Get-RainLine $w)) + @($rainRows[0..6])
+            for($y=0;$y -lt 3;$y++){Write-At 0 $y $rainRows[$y] $(if(($y+$tick)%3 -eq 0){'DarkGreen'}else{$script:tone})}
             Write-At 0 3 ('=' * $w) 'DarkGreen'
             Write-At 0 4 '     N E X U S   / /   M A T R I X   O S   2.0' $script:tone
             Write-At 0 5 ('     ONLINE  |  '+$script:catalog.Count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')) 'White'
@@ -598,7 +601,7 @@ function Read-Nexus {
             if($shown.Length -gt ($w-19)){$shown=$shown.Substring($shown.Length-($w-19))}
             $cursor=if($tick%12 -lt 6){'_'}else{' '}
             Write-At 0 9 ('NEXUS@SYSTEM > '+$shown+$cursor) $script:tone
-            for($y=10;$y -lt [Math]::Min($h-1,15);$y++){Write-At 0 $y (Get-RainLine $w) 'DarkGreen'}
+            for($y=10;$y -lt [Math]::Min($h-1,15);$y++){Write-At 0 $y $rainRows[$y-7] 'DarkGreen'}
             while([Console]::KeyAvailable){
                 $k=[Console]::ReadKey($true)
                 switch($k.Key){
