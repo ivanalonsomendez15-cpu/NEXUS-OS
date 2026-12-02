@@ -1311,14 +1311,14 @@ function Invoke-NexusWifiTune {
     if($v -notmatch '^\d{1,3}$' -or [int]$v -lt 1 -or [int]$v -gt $items.Count){return}
     $a=$items[[int]$v-1]
     $p=Get-NetAdapterPowerManagement -Name $a.Name
-    if([string]$p.AllowComputerToTurnOffDevice -ne 'Enabled'){Paint 'Power-off option already disabled or unsupported / Opcion ya desactivada o no compatible';return}
-    if(!(Confirm-Nexus 'Disable only adapter automatic power-off? May reconnect and increase battery use / Desactivar solo apagado automatico del adaptador? Puede reconectar y consumir mas.')){return}
+    if([string]$p.SelectiveSuspend -ne 'Enabled'){Paint 'Selective suspend already disabled or unsupported / Opcion ya desactivada o no compatible';return}
+    if(!(Confirm-Nexus 'Disable only adapter selective suspend? May reconnect and increase battery use / Desactivar solo suspension selectiva del adaptador? Puede reconectar y consumir mas.')){return}
     if(Read-NexusState 'wifi-power.json'){Paint 'Existing rollback record: use wundo first / Existe registro: usa wundo primero' Yellow;return}
-    Save-NexusState 'wifi-power.json' ([pscustomobject]@{Name=$a.Name;InterfaceGuid=[string]$a.InterfaceGuid;Previous='Enabled';Changed='Disabled'})
+    Save-NexusState 'wifi-power.json' ([pscustomobject]@{Name=$a.Name;InterfaceGuid=[string]$a.InterfaceGuid;Previous='Enabled';Changed='Disabled';Property='SelectiveSuspend'})
     try{
-        Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
+        Set-NetAdapterPowerManagement -Name $a.Name -SelectiveSuspend Disabled -ErrorAction Stop
         $after=Get-NetAdapterPowerManagement -Name $a.Name
-        Paint ('Current value / Valor actual: '+$after.AllowComputerToTurnOffDevice)
+        Paint ('Current value / Valor actual: '+$after.SelectiveSuspend)
         Paint 'Use wundo to restore; no promise of speed gain / Usa wundo para restaurar; no se garantiza mas velocidad.' Gray
     }catch{Paint ('Change not verified; rollback record kept / Cambio no verificado; registro conservado: '+$_.Exception.Message) Yellow}
 }
@@ -1327,14 +1327,14 @@ function Undo-NexusWifiTune {
     if(!$record){Paint 'No saved Wi-Fi adjustment / Sin ajuste Wi-Fi guardado';return}
     if(!(Test-NexusAdmin)){Paint 'Authorized administrator required / Requiere administrador autorizado' Yellow;return}
     $a=Get-NexusWifiAdapters|Where-Object {[string]$_.InterfaceGuid -eq $record.InterfaceGuid -and $_.Name -eq $record.Name}|Select-Object -First 1
-    if(!$a -or $record.Previous -ne 'Enabled' -or $record.Changed -ne 'Disabled'){Paint 'Adapter or record mismatch / Adaptador o registro no coincide' Yellow;return}
+    if(!$a -or $record.Property -ne 'SelectiveSuspend' -or $record.Previous -ne 'Enabled' -or $record.Changed -ne 'Disabled'){Paint 'Adapter or record mismatch / Adaptador o registro no coincide' Yellow;return}
     $p=Get-NetAdapterPowerManagement -Name $a.Name
-    if([string]$p.AllowComputerToTurnOffDevice -eq 'Enabled'){Paint 'Original value already active / Valor original ya activo';return}
-    if([string]$p.AllowComputerToTurnOffDevice -ne 'Disabled'){Paint 'Unexpected external setting / Ajuste externo inesperado' Yellow;return}
+    if([string]$p.SelectiveSuspend -eq 'Enabled'){Paint 'Original value already active / Valor original ya activo';return}
+    if([string]$p.SelectiveSuspend -ne 'Disabled'){Paint 'Unexpected external setting / Ajuste externo inesperado' Yellow;return}
     if(!(Confirm-Nexus 'Restore original Wi-Fi power setting? / Restaurar ajuste de energia Wi-Fi original?')){return}
-    Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Enabled
+    Set-NetAdapterPowerManagement -Name $a.Name -SelectiveSuspend Enabled
     $after=Get-NetAdapterPowerManagement -Name $a.Name
-    if([string]$after.AllowComputerToTurnOffDevice -eq 'Enabled'){Remove-Item -LiteralPath (Get-NexusStateFile 'wifi-power.json');Paint 'Restored and verified / Restaurado y verificado'}else{Paint 'Restore not verified / Restauracion no verificada' Yellow}
+    if([string]$after.SelectiveSuspend -eq 'Enabled'){Remove-Item -LiteralPath (Get-NexusStateFile 'wifi-power.json');Paint 'Restored and verified / Restaurado y verificado'}else{Paint 'Restore not verified / Restauracion no verificada' Yellow}
 }
 function Save-NexusComparison {
     if(!$script:baseline){Paint 'Run baseline first / Ejecuta baseline primero' Yellow;return}
