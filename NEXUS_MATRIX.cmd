@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.1'
+$script:version='4.2'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -118,9 +118,9 @@ Add-Command 'cleanlist' 'List recoverable temporary files and their size' 'Lista
 Add-Command 'cleanpurge' 'Permanently delete only reviewed Nexus recovery files' 'Eliminar definitivamente solo archivos revisados de recuperacion Nexus' 'Repair' { Invoke-NexusPurge }
 Add-Command 'rundo' 'Restore a saved supported OpenWrt channel change' 'Restaurar cambio de canal OpenWrt compatible guardado' 'Router' { Undo-NexusRouterChannel }
 Add-Command 'universe' 'Show Universe modules and actual service status' 'Mostrar modulos Universe y estado real del servicio' 'Universe' { Show-NexusUniverse }
-Add-Command 'ai' 'Chat through configured OpenAI API or offer browser ChatGPT' 'Chatear con API OpenAI configurada u ofrecer ChatGPT web' 'Universe' { Show-NexusAI }
+Add-Command 'ai' 'Chat inside Nexus with free local model' 'Chatear dentro de Nexus con modelo local gratuito' 'Universe' { Show-NexusAI }
 Add-Command 'aiweb' 'Open ChatGPT web with consent' 'Abrir ChatGPT web con permiso' 'Universe' { Open-NexusAiWeb }
-Add-Command 'aibook' 'Generate and review a chapter using configured AI API' 'Generar y revisar capitulo mediante API IA configurada' 'Universe' { Add-NexusAiBook $argText }
+Add-Command 'aibook' 'Generate a chapter using local AI' 'Generar un capitulo con IA local' 'Universe' { Add-NexusAiBook $argText }
 Add-Command 'social' 'Open shared editorial reading feed' 'Abrir catalogo editorial de lectura compartido' 'Universe' { Show-NexusUniverseFeed 'all' }
 Add-Command 'feed' 'Read shared catalog in chronological or selected genre order' 'Leer catalogo compartido cronologico o por generos elegidos' 'Universe' { Show-NexusUniverseFeed 'all' }
 Add-Command 'shorts' 'Open vertical 9:16 short-text reader' 'Abrir lector vertical 9:16 de textos cortos' 'Universe' { Show-NexusShorts }
@@ -156,11 +156,14 @@ Add-Command 'globalshorts' 'Open shared moderated short-text feed' 'Abrir textos
 Add-Command 'globalpost' 'Open authenticated submission page' 'Abrir pagina autenticada de envio' 'Universe' { Open-NexusCommunity '/write' }
 Add-Command 'globallogin' 'Open account sign-in page' 'Abrir pagina de inicio de sesion' 'Universe' { Open-NexusCommunity '/login' }
 Add-Command 'globalsignup' 'Open invitation-based account registration' 'Abrir registro de cuenta por invitacion' 'Universe' { Open-NexusCommunity '/signup' }
-Add-Command 'globalai' 'Open optional server-side AI assistant' 'Abrir asistente IA opcional del servidor' 'Universe' { Open-NexusCommunity '/ai' }
+Add-Command 'globalai' 'Open integrated local AI instead of a browser' 'Abrir IA local integrada sin navegador' 'Universe' { Show-NexusAI }
 Add-Command 'globalprivacy' 'Open account privacy and recommendations' 'Abrir privacidad y recomendaciones de cuenta' 'Universe' { Open-NexusCommunity '/privacy' }
 Add-Command 'globalfavorites' 'Open account-scoped favorites' 'Abrir favoritos asociados a la cuenta' 'Universe' { Open-NexusCommunity '/saved' }
 Add-Command 'globalmoderate' 'Open role-protected moderation queue' 'Abrir cola de moderacion protegida por rol' 'Universe' { Open-NexusCommunity '/moderation' }
 Add-Command 'globalmine' 'Open submission status for signed-in account' 'Abrir estado de envios de cuenta autenticada' 'Universe' { Open-NexusCommunity '/mine' }
+Add-Command 'aisetup' 'Choose and download a local model with consent' 'Elegir y descargar modelo local con permiso' 'Universe' { Invoke-NexusAiSetup }
+Add-Command 'aistatus' 'Check local AI and installed model' 'Comprobar IA local y modelo instalado' 'Universe' { Show-NexusAiStatus }
+Add-Command 'aiclear' 'Clear AI conversation from memory' 'Borrar conversacion IA de memoria' 'Universe' { $script:aiHistory.Clear();Paint 'Conversation cleared / Conversacion borrada' }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1572,7 +1575,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=637
+    $expected=640
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -2075,49 +2078,112 @@ function Save-NexusPostReport {
     Save-NexusState $name ([pscustomobject]@{Id=$p.Id;Reason=$reason;Status='local-only'})
     Paint ('Local report / Denuncia local: '+(Get-NexusStateFile $name))
 }
+
+$script:aiAllowedModels=@('qwen2.5:7b','qwen2.5:3b','qwen2.5:1.5b')
+$script:aiHistory=New-Object 'System.Collections.Generic.List[object]'
+function Get-NexusAiInstalled {
+    try {
+        $r=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 4 -MaximumRedirection 0 -ErrorAction Stop
+        @($r.models|Where-Object {$_.name -in $script:aiAllowedModels}|ForEach-Object {$_.name})
+    }catch{}
+}
+function Get-NexusAiModel {
+    $installed=@(Get-NexusAiInstalled)
+    $state=Read-NexusState 'ai-local.json'
+    if($state -and $state.Model -in $installed){return [string]$state.Model}
+    foreach($model in $script:aiAllowedModels){if($model -in $installed){return $model}}
+}
+function Show-NexusAiStatus {
+    $models=@(Get-NexusAiInstalled)
+    if(!$models.Count){Paint 'LOCAL AI NOT READY / IA LOCAL NO PREPARADA. Run aisetup / Ejecuta aisetup' Yellow;return}
+    Paint ('LOCAL AI READY / IA LOCAL LISTA: '+(Get-NexusAiModel))
+    Paint ('Installed supported models / Modelos compatibles: '+($models -join ', '))
+    Paint 'No cloud API or per-message fee / Sin API remota ni coste por mensaje.'
+}
+function Invoke-NexusAiSetup {
+    $exe=Get-Command ollama.exe -ErrorAction SilentlyContinue
+    if(!$exe){Paint 'Ollama not installed / Ollama no instalado' Yellow
+        Paint 'Install the free local engine once / Instala una vez el motor local gratuito: https://ollama.com/download/windows'
+        Paint 'Then reopen NEXUS and run aisetup / Despues reabre NEXUS y ejecuta aisetup'
+        return
+    }
+    Paint '1. Qwen2.5 7B (4.7 GB; recommended / recomendado)'
+    Paint '2. Qwen2.5 3B (1.9 GB; lighter / ligero)'
+    Paint '3. Qwen2.5 1.5B (0.99 GB; basic / basico)'
+    $choice=Read-Host 'Model number / Numero de modelo (Enter cancels)'
+    if($choice -notin @('1','2','3')){return}
+    $model=$script:aiAllowedModels[[int]$choice-1]
+    if($model -notin @(Get-NexusAiInstalled)){
+        if(!(Confirm-Nexus ('Download local model '+$model+' using Ollama? Uses disk and internet, no API fee / Descargar modelo local? Usa disco e internet, sin tarifa API.'))){return}
+        & $exe.Source pull $model | Out-Host
+        if($LASTEXITCODE -ne 0){Paint 'Download failed. Start Ollama first / Descarga fallida. Inicia Ollama primero.' Yellow;return}
+    }
+    if($model -notin @(Get-NexusAiInstalled)){Paint 'Model not detected / Modelo no detectado' Yellow;return}
+    Save-NexusState 'ai-local.json' ([pscustomobject]@{Model=$model})
+    Show-NexusAiStatus
+}
 function Invoke-NexusAiText($messages,$maxTokens=1000){
-    if(!$env:OPENAI_API_KEY){throw 'No configured API key. Use aiweb / Sin clave API configurada. Usa aiweb'}
-    $payload=@{model='gpt-5.4-mini';input=@($messages);instructions='You are a helpful educational and creative assistant for all ages. Do not ask for personal data. Do not assist with harmful or unauthorized computer activity. Write original age-appropriate fiction when requested. You cannot control this computer.';max_output_tokens=$maxTokens;store=$false}
-    $response=Invoke-RestMethod -Uri 'https://api.openai.com/v1/responses' -Method Post -Headers @{Authorization=('Bearer '+$env:OPENAI_API_KEY)} -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($payload|ConvertTo-Json -Depth 8 -Compress))) -TimeoutSec 75 -ErrorAction Stop
-    $result=@(foreach($o in $response.output){if($o.type -eq 'message'){foreach($c in $o.content){if($c.type -eq 'output_text'){$c.text}elseif($c.type -eq 'refusal'){$c.refusal}}}})
-    if(!$result.Count){throw 'No text returned / Sin texto de respuesta'}
-    return (Convert-NexusPlain ($result -join [Environment]::NewLine))
+    $model=Get-NexusAiModel
+    if(!$model){throw 'Local model unavailable / Modelo local no disponible. Run aisetup'}
+    $system=@{role='system';content='You are NEXUS AI, a helpful educational and creative assistant for all ages. Reply in the user language. Do not request private information, enable unauthorized computer access, or provide harmful instructions. You cannot control this computer. Write original age-appropriate fiction when asked.'}
+    $all=@($system)+@($messages|Select-Object -Last 10)
+    $payload=@{model=$model;messages=$all;stream=$false;options=@{num_ctx=4096;num_predict=[math]::Min(2200,[math]::Max(64,$maxTokens))};keep_alive='2m'}
+    $result=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/chat' -Method Post -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($payload|ConvertTo-Json -Depth 8 -Compress))) -TimeoutSec 240 -MaximumRedirection 0 -ErrorAction Stop
+    if(!$result.message.content){throw 'Local model returned no text / Modelo local sin respuesta'}
+    return (Convert-NexusPlain $result.message.content)
 }
 function Open-NexusAiWeb {
-    if(Confirm-Nexus 'Open ChatGPT in your browser? Use your authorized account / Abrir ChatGPT en navegador? Usa tu cuenta autorizada.'){Start-Process 'https://chatgpt.com/'}
+    if(Confirm-Nexus 'Open ChatGPT in your browser? / Abrir ChatGPT en navegador?'){Start-Process 'https://chatgpt.com/'}
 }
 function Show-NexusAI {
-    if(!$env:OPENAI_API_KEY){Paint 'Console AI requires an authorized configured API account; usage can cost money. No key is requested or stored / IA de consola requiere cuenta API autorizada; puede tener coste. No se pide ni guarda clave.' Yellow;Open-NexusAiWeb;return}
-    if(!(Confirm-Nexus 'Use the configured OpenAI API? Messages are sent to OpenAI and usage can cost money. Do not include private data / Usar API configurada? Se envian mensajes y puede tener coste. Sin datos privados.')){return}
-    $history=New-Object 'System.Collections.Generic.List[object]'
-    Paint 'NEXUS AI // Live model / Modelo real | /exit to return | 5 requests maximum per session'
-    for($i=0;$i -lt 5;$i++){
-        $q=Read-Host 'YOU / TU'
-        if(!$q -or $q -eq '/exit'){break}
-        if($q.Length -gt 2000){Paint 'Message too long / Mensaje demasiado largo' Yellow;continue}
-        $history.Add(@{role='user';content=$q})
+    $model=Get-NexusAiModel
+    if(!$model){Show-NexusAiStatus;return}
+    Clear-Host
+    Paint '============================================================'
+    Paint '                 N E X U S  //  A I'
+    Paint ('LOCAL MODEL / MODELO LOCAL: '+$model)
+    Paint 'No browser / Sin navegador | /clear | /exit'
+    Paint 'Responses may be wrong / Las respuestas pueden contener errores'
+    Paint '============================================================'
+    foreach($m in @($script:aiHistory.ToArray()|Select-Object -Last 6)){
+        if($m.role -eq 'user'){Paint 'TU >' Cyan}else{Paint 'NEXUS AI >'}
+        Write-Host $m.content
+    }
+    while($true){
+        $q=Read-Host 'TU'
+        if($null -eq $q -or $q -eq '/exit'){return}
+        if($q -eq '/clear'){$script:aiHistory.Clear();Paint 'Conversation cleared / Conversacion borrada';continue}
+        if(!$q.Trim()){continue}
+        if($q.Length -gt 3000){Paint 'Maximum 3000 characters / Maximo 3000 caracteres' Yellow;continue}
+        $script:aiHistory.Add(@{role='user';content=$q})
+        Paint 'NEXUS AI // Thinking / Pensando...' Gray
         try{
-            $answer=Invoke-NexusAiText $history.ToArray() 1000
-            $history.Add(@{role='assistant';content=$answer})
+            $answer=Invoke-NexusAiText $script:aiHistory.ToArray() 1200
+            $script:aiHistory.Add(@{role='assistant';content=$answer})
+            while($script:aiHistory.Count -gt 10){$script:aiHistory.RemoveAt(0)}
             Paint 'NEXUS AI >'
             Write-Host $answer
-        }catch{$history.RemoveAt($history.Count-1);Paint 'API request failed; check authorized account and quota / Fallo API; revisa cuenta autorizada y cuota' Yellow;break}
+            Write-Host ''
+        }catch{
+            $script:aiHistory.RemoveAt($script:aiHistory.Count-1)
+            Paint ('Local generation failed / Fallo de generacion local: '+$_.Exception.Message) Yellow
+        }
     }
 }
 function Add-NexusAiBook($id){
-    if(!$env:OPENAI_API_KEY){Paint 'Requires configured authorized API account; may cost money / Requiere API autorizada; puede tener coste' Yellow;return}
+    if(!(Get-NexusAiModel)){Show-NexusAiStatus;return}
     if(!$id){$id=Read-Host 'Local book ID / ID libro local'}
     if($id -notmatch '^B[a-f0-9]{32}$'){return}
     $b=Get-NexusBookItem $id
     if(!$b -or $b.Kind -ne 'book'){return}
     $topic=Read-Host 'Next chapter idea / Idea para el siguiente capitulo'
     if(!$topic -or $topic.Length -gt 1000){return}
-    if(!(Confirm-Nexus 'Send title, idea and last 3000 characters to OpenAI? May cost money; no personal data / Enviar titulo, idea y ultimos 3000 caracteres? Puede tener coste; sin datos personales.')){return}
-    $tail=$b.Body.Substring([math]::Max(0,$b.Body.Length-3000))
+    $tail=$b.Body.Substring([math]::Max(0,$b.Body.Length-2500))
     $prompt='Write one original chapter in Spanish, suitable for all ages. Title: '+$b.Title+'; genre: '+$b.Genre+'; idea: '+$topic+'; previous excerpt: '+$tail
-    $answer=Invoke-NexusAiText @(@{role='user';content=$prompt}) 2200
+    Paint 'Generating locally / Generando localmente' Gray
+    $answer=Invoke-NexusAiText @(@{role='user';content=$prompt}) 1800
     Write-Host $answer
-    if(Confirm-Nexus 'Append this reviewed chapter? / Añadir este capitulo revisado?'){
+    if(Confirm-Nexus 'Append this reviewed chapter? / Anadir este capitulo revisado?'){
         $b.Body=$b.Body+[Environment]::NewLine+[Environment]::NewLine+$answer
         Save-NexusBook $b
         Paint 'Chapter saved / Capitulo guardado'
@@ -2405,7 +2471,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 637 -or $script:lookup.Count -ne 637){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 640 -or $script:lookup.Count -ne 640){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
