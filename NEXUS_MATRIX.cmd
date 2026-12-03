@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.5'
+$script:version='4.5.1'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -2138,19 +2138,45 @@ function Get-NexusAiModel {
     if($state -and $state.Model -in $installed){return [string]$state.Model}
     foreach($model in $script:aiAllowedModels){if($model -in $installed){return $model}}
 }
+function Find-NexusOllama {
+    $cmd=Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
+    if($cmd){return $cmd.Source}
+    $standard=Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+    if(Test-Path -LiteralPath $standard -PathType Leaf){return $standard}
+}
+function Test-NexusOllamaService {
+    try{$r=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 3 -MaximumRedirection 0 -ErrorAction Stop;return ($null -ne $r.PSObject.Properties['models'])}catch{return $false}
+}
+function Start-NexusOllama($exe){
+    if(Test-NexusOllamaService){return $true}
+    if(!(Confirm-Nexus 'Iniciar Ollama en segundo plano, solo en este PC?')){return $false}
+    $app=Join-Path (Split-Path -Parent $exe) 'ollama app.exe'
+    if(Test-Path -LiteralPath $app -PathType Leaf){Start-Process -FilePath $app}
+    else{
+        $previous=$env:OLLAMA_HOST
+        try{$env:OLLAMA_HOST='127.0.0.1:11434';Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden}
+        finally{$env:OLLAMA_HOST=$previous}
+    }
+    for($i=0;$i -lt 12;$i++){
+        if(Test-NexusOllamaService){return $true}
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
 function Show-NexusAiStatus {
     $models=@(Get-NexusAiInstalled)
     if(!$models.Count){
-        $exe=Get-Command ollama.exe -ErrorAction SilentlyContinue
+        $exe=Find-NexusOllama
         Paint 'IA LOCAL NO PREPARADA / LOCAL AI NOT READY' Yellow
-        if(!$exe){Paint 'Ollama no detectado. Instala https://ollama.com/download/windows y vuelve a abrir NEXUS.' Yellow}
+        if(!$exe){Paint 'Motor Ollama no instalado. Escribe /setup dentro del chat para instalarlo con tu permiso.' Yellow}
         else{
             try{
                 $null=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 4 -MaximumRedirection 0 -ErrorAction Stop
                 Paint 'Ollama responde, pero falta un modelo compatible. Ejecuta aisetup.' Yellow
             }catch{Paint 'Ollama instalado, pero no responde. Abre Ollama desde Inicio de Windows y vuelve a probar.' Yellow}
         }
-        Paint 'Todavia no se ha enviado ningun mensaje. / No message sent yet.' Gray
+        Paint 'Escribe /setup para instalar o configurar el motor y el modelo.' Gray
         return
     }
     Paint ('LOCAL AI READY / IA LOCAL LISTA: '+(Get-NexusAiModel))
@@ -2158,12 +2184,23 @@ function Show-NexusAiStatus {
     Paint 'No cloud API or per-message fee / Sin API remota ni coste por mensaje.'
 }
 function Invoke-NexusAiSetup {
-    $exe=Get-Command ollama.exe -ErrorAction SilentlyContinue
-    if(!$exe){Paint 'Ollama not installed / Ollama no instalado' Yellow
-        Paint 'Install the free local engine once / Instala una vez el motor local gratuito: https://ollama.com/download/windows'
-        Paint 'Then reopen NEXUS and run aisetup / Despues reabre NEXUS y ejecuta aisetup'
-        return
+    $exe=Find-NexusOllama
+    if(!$exe){
+        Paint 'Configuracion inicial gratuita: Ollama (motor local) y un modelo de IA.' Yellow
+        Paint 'Se necesita Internet y aproximadamente 4 GB o mas para el motor, mas el espacio del modelo.' Gray
+        $winget=Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
+        if(!$winget){Paint 'WinGet no disponible. Instalador oficial: https://ollama.com/download/windows' Yellow;return}
+        if(!(Confirm-Nexus 'Instalar Ollama.Ollama desde WinGet en tu cuenta de Windows? Se aplican sus acuerdos de licencia.')){return}
+        & $winget.Source install --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements | Out-Host
+        $rc=$LASTEXITCODE
+        $exe=Find-NexusOllama
+        if(!$exe){
+            $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')
+            $exe=Find-NexusOllama
+        }
+        if(!$exe){Paint ('No se detecto el motor tras WinGet (codigo '+$rc+'). Reabre NEXUS o usa https://ollama.com/download/windows') Yellow;return}
     }
+    if(!(Start-NexusOllama $exe)){Paint 'Motor no disponible en 127.0.0.1:11434. Abre Ollama desde Inicio de Windows y repite /setup.' Yellow;return}
     Paint '1. Qwen2.5 7B (4.7 GB; recommended / recomendado)'
     Paint '2. Qwen2.5 3B (1.9 GB; lighter / ligero)'
     Paint '3. Qwen2.5 1.5B (0.99 GB; basic / basico)'
@@ -2172,7 +2209,7 @@ function Invoke-NexusAiSetup {
     $model=$script:aiAllowedModels[[int]$choice-1]
     if($model -notin @(Get-NexusAiInstalled)){
         if(!(Confirm-Nexus ('Download local model '+$model+' using Ollama? Uses disk and internet, no API fee / Descargar modelo local? Usa disco e internet, sin tarifa API.'))){return}
-        & $exe.Source pull $model | Out-Host
+        & $exe pull $model | Out-Host
         if($LASTEXITCODE -ne 0){Paint 'Download failed. Start Ollama first / Descarga fallida. Inicia Ollama primero.' Yellow;return}
     }
     if($model -notin @(Get-NexusAiInstalled)){Paint 'Model not detected / Modelo no detectado' Yellow;return}
@@ -3241,7 +3278,7 @@ function Show-NexusUploadCenter {
     }
     $f.Controls.Add($root)
     $lab=New-Object Windows.Forms.Label;$lab.Dock='Fill';$lab.Text='CREAR PUBLICACION / MEDIA STUDIO';$lab.Font=New-Object Drawing.Font('Segoe UI',18,[Drawing.FontStyle]::Bold);$root.Controls.Add($lab,0,0)
-    $notice=New-Object Windows.Forms.Label;$notice.Dock='Fill';$notice.Text='Biblioteca privada: el servidor gratuito sigue en solo lectura.';$root.Controls.Add($notice,0,1)
+    $notice=New-Object Windows.Forms.Label;$notice.Dock='Fill';$notice.Text='BORRADOR LOCAL. Publicacion mundial requiere servidor habilitado.';$root.Controls.Add($notice,0,1)
     $choose=New-Object Windows.Forms.Button;$choose.Dock='Fill';$choose.Text='SELECCIONAR ARCHIVO (.txt, .pdf, .mp4)';$root.Controls.Add($choose,0,2)
     $fileInfo=New-Object Windows.Forms.Label;$fileInfo.Dock='Fill';$fileInfo.Text='Sin archivo: escribe texto directamente.';$fileInfo.AutoEllipsis=$true;$root.Controls.Add($fileInfo,0,3)
     $title=New-Object Windows.Forms.TextBox;$title.Dock='Fill';$title.MaxLength=100;$root.Controls.Add($title,0,4)
@@ -3253,8 +3290,8 @@ function Show-NexusUploadCenter {
     foreach($k in @('Short / texto','Libro / texto largo')){[void]$kind.Items.Add($k)};$kind.SelectedIndex=0;$options.Controls.Add($kind)
     $body=New-Object Windows.Forms.TextBox;$body.Dock='Fill';$body.Multiline=$true;$body.ScrollBars='Vertical';$body.MaxLength=200000;$root.Controls.Add($body,0,7)
     $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.Dock='Fill';$root.Controls.Add($actions,0,8)
-    $save=New-Object Windows.Forms.Button;$save.Width=170;$save.Height=40;$save.Text='GUARDAR EN MI FEED';$actions.Controls.Add($save)
-    $pub=New-Object Windows.Forms.Button;$pub.Width=140;$pub.Height=40;$pub.Text='ENVIAR A REVISION';$pub.Enabled=$false;$actions.Controls.Add($pub)
+    $save=New-Object Windows.Forms.Button;$save.Width=170;$save.Height=40;$save.Text='GUARDAR BORRADOR';$actions.Controls.Add($save)
+    $pub=New-Object Windows.Forms.Button;$pub.Width=140;$pub.Height=40;$pub.Text='PUBLICAR ONLINE';$pub.Enabled=$false;$actions.Controls.Add($pub)
     $clear=New-Object Windows.Forms.Button;$clear.Width=100;$clear.Height=40;$clear.Text='QUITAR ARCHIVO';$actions.Controls.Add($clear)
     $back=New-Object Windows.Forms.Button;$back.Width=115;$back.Height=40;$back.Text='INICIO (F12)';$actions.Controls.Add($back)
     $status=New-Object Windows.Forms.Label;$status.Dock='Fill';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB';$root.Controls.Add($status,0,9)
@@ -3296,7 +3333,7 @@ function Show-NexusUploadCenter {
             $k=if($kind.SelectedIndex -eq 0){'short'}else{'book'}
             $p=& $importFn $ctx.File $title.Text.Trim() ([string]$genre.SelectedItem) $body.Text $k $progress
             $ctx.LastId=$p.Id;$pub.Enabled=$true
-            $status.Text='GUARDADO LOCALMENTE: '+$p.Id+' (no publicado globalmente)'
+            $status.Text='BORRADOR GUARDADO: '+$p.Id+' | Publicar online comprueba el servidor.'
             $body.Clear();$title.Clear();$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.'
         }catch{$status.Text='No guardado: '+$_.Exception.Message}finally{
             $ctx.Busy=$false;$save.Enabled=$true;$choose.Enabled=$true;$clear.Enabled=$true;$back.Text='INICIO (F12)'
