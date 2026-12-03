@@ -4,7 +4,7 @@ from pathlib import Path
 os.environ["NEXUS_SECRET"]=secrets.token_hex(32)
 os.environ["NEXUS_DATA"]=tempfile.mkdtemp(prefix="nexus-preview-")
 os.environ["NEXUS_HTTPS"]="1"
-for key in ("NEXUS_ADMIN_ALIAS","NEXUS_ADMIN_PASSWORD","NEXUS_INVITE_CODE","OPENAI_API_KEY","NEXUS_AI_MODEL"):
+for key in ("NEXUS_NATIVE_UPLOADS","NEXUS_DURABLE_STORAGE","NEXUS_ADMIN_ALIAS","NEXUS_ADMIN_PASSWORD","NEXUS_INVITE_CODE","OPENAI_API_KEY","NEXUS_AI_MODEL"):
     os.environ.pop(key,None)
 from app import app, conn
 from flask import request, redirect, url_for, jsonify, render_template, session
