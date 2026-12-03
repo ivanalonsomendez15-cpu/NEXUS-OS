@@ -7,6 +7,8 @@ from flask import Flask, request, session, redirect, url_for, abort, flash, rend
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app=Flask(__name__)
+if os.getenv("NEXUS_HTTPS","1")=="1" and len(os.getenv("NEXUS_SECRET",""))<32:
+    raise RuntimeError("Set a stable NEXUS_SECRET of at least 32 characters for HTTPS deployment.")
 app.config.update(
     SECRET_KEY=os.environ.get("NEXUS_SECRET") or secrets.token_hex(32),
     MAX_CONTENT_LENGTH=26*1024*1024, SESSION_COOKIE_HTTPONLY=True,
@@ -29,6 +31,9 @@ def init():
         CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, body TEXT NOT NULL, genre TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', media TEXT);
         CREATE TABLE IF NOT EXISTS reactions(user INTEGER REFERENCES users(id), post INTEGER REFERENCES posts(id), kind TEXT, PRIMARY KEY(user,post,kind));
         CREATE TABLE IF NOT EXISTS reports(user INTEGER REFERENCES users(id), post INTEGER REFERENCES posts(id), reason TEXT NOT NULL, PRIMARY KEY(user,post));
+        CREATE TABLE IF NOT EXISTS bookmarks(user INTEGER REFERENCES users(id), post INTEGER REFERENCES posts(id), page INTEGER NOT NULL, PRIMARY KEY(user,post));
+        CREATE TABLE IF NOT EXISTS follows(user INTEGER REFERENCES users(id), author INTEGER REFERENCES users(id), PRIMARY KEY(user,author));
+        CREATE TABLE IF NOT EXISTS ai_history(user INTEGER PRIMARY KEY REFERENCES users(id), messages TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS quota(user INTEGER, day TEXT, count INTEGER, PRIMARY KEY(user,day));
         CREATE TABLE IF NOT EXISTS login_attempts(key TEXT PRIMARY KEY, day TEXT, count INTEGER);
         CREATE INDEX IF NOT EXISTS post_status ON posts(status,id DESC);
@@ -128,28 +133,40 @@ def feed():
     q=request.args.get("q","").strip()[:100]
     with conn() as d:
         rows=d.execute("SELECT p.*,u.alias FROM posts p JOIN users u ON u.id=p.owner WHERE p.status='approved' ORDER BY p.id DESC LIMIT 300").fetchall()
-        liked=set()
-        if u: liked={x[0] for x in d.execute("SELECT post FROM reactions WHERE user=? AND kind='like'",(u["id"],))}
+        liked=set(); following=set(); counts={}
+        if u:
+            liked={x[0] for x in d.execute("SELECT post FROM reactions WHERE user=? AND kind='like'",(u["id"],))}
+            following={x[0] for x in d.execute("SELECT author FROM follows WHERE user=?",(u["id"],))}
+        if kind=="trending":
+            counts={x[0]:x[1] for x in d.execute("SELECT post,count(*) FROM reactions WHERE kind='like' GROUP BY post")}
     if kind in ("short","book","video"): rows=[p for p in rows if p["kind"]==kind]
+    if kind=="following": rows=[p for p in rows if p["owner"] in following]
     if q:
         if q.isdigit(): rows=[p for p in rows if p["id"]==int(q)]
         else:
             m=re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s+(\d+)",q)
             if m: rows=[p for p in rows if p["created"]==m[1] and p["id"]==int(m[2])]
             else: rows=[p for p in rows if q.casefold() in " ".join((p["title"],p["genre"],p["alias"],p["created"])).casefold()]
-    if u and u["personalized"] and not q:
+    if kind=="trending" and not q:
+        rows.sort(key=lambda p:(counts.get(p["id"],0),p["id"]),reverse=True)
+    elif u and u["personalized"] and not q:
         interests=set(json.loads(u["genres"]))
         weights={g:sum(1 for p in rows if p["id"] in liked and p["genre"]==g) for g in GENRES}
         rows.sort(key=lambda p:(int(p["genre"] in interests)*4+min(weights[p["genre"]],3),p["id"]),reverse=True)
     try: idx=max(0,min(max(len(rows)-1,0),int(request.args.get("i","0"))))
     except ValueError: idx=0
-    return page("feed",p=rows[idx] if rows else None,idx=idx,total=len(rows),kind=kind,q=q,liked=liked)
+    return page("feed",p=rows[idx] if rows else None,idx=idx,total=len(rows),kind=kind,q=q,liked=liked,following=following)
 @app.get("/read/<int:pid>")
 def read(pid):
     p=published(pid)
     if not p: abort(404)
     body=p["body"];parts=[body[i:i+1800] for i in range(0,len(body),1800)] or [""]
-    try: idx=max(0,min(len(parts)-1,int(request.args.get("i","0"))))
+    u=user(); start=0
+    if u:
+        with conn() as d:
+            row=d.execute("SELECT page FROM bookmarks WHERE user=? AND post=?",(u["id"],pid)).fetchone()
+            if row: start=row[0]
+    try: idx=max(0,min(len(parts)-1,int(request.args.get("i",str(start)))))
     except ValueError: idx=0
     return page("read",p=p,part=parts[idx],idx=idx,total=len(parts))
 @app.route("/write",methods=["GET","POST"])
@@ -178,12 +195,12 @@ def write():
                 with tempfile.TemporaryDirectory(dir=ROOT) as t:
                     raw=Path(t)/"input.mp4";f.save(raw)
                     if raw.stat().st_size>25*1024*1024: raise ValueError()
-                    probe=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-show_streams","-show_format","-of","json",str(raw)],capture_output=True,timeout=12,check=True)
+                    probe=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-f","mov","-show_streams","-show_format","-of","json",str(raw)],capture_output=True,timeout=12,check=True)
                     info=json.loads(probe.stdout)
                     v=next(s for s in info["streams"] if s["codec_type"]=="video")
                     w,h=int(v["width"]),int(v["height"]);dur=float(info["format"]["duration"])
                     if not(0<dur<=60 and 0<w<=2160 and 0<h<=3840 and abs(w/h-9/16)<.04): raise ValueError()
-                    subprocess.run(["ffmpeg","-v","error","-nostdin","-protocol_whitelist","file,pipe","-i",str(raw),"-map","0:v:0","-map","0:a:0?","-map_metadata","-1","-map_chapters","-1","-t","60","-vf","scale=540:960","-c:v","libx264","-pix_fmt","yuv420p","-preset","fast","-crf","25","-c:a","aac","-b:a","96k","-movflags","+faststart","-fs","25000000",str(out)],capture_output=True,timeout=90,check=True)
+                    subprocess.run(["ffmpeg","-v","error","-nostdin","-protocol_whitelist","file,pipe","-f","mov","-i",str(raw),"-map","0:v:0","-map","0:a:0?","-map_metadata","-1","-map_chapters","-1","-t","60","-vf","scale=540:960","-c:v","libx264","-pix_fmt","yuv420p","-preset","fast","-crf","25","-c:a","aac","-b:a","96k","-movflags","+faststart","-fs","25000000",str(out)],capture_output=True,timeout=90,check=True)
                     if not out.exists() or out.stat().st_size==0: raise ValueError()
             except Exception:
                 out.unlink(missing_ok=True);flash("Vídeo rechazado: MP4 9:16 de hasta 60 segundos y 25 MB; procesador de vídeo necesario.");return page("write")
@@ -218,7 +235,47 @@ def reaction(pid):
     with conn() as d:
         if d.execute("DELETE FROM reactions WHERE user=? AND post=? AND kind=?",(uid,pid,k)).rowcount==0:
             d.execute("INSERT INTO reactions VALUES(?,?,?)",(uid,pid,k))
+    kind=request.form.get("return_kind","all")
+    if kind not in ("all","short","book","video","following","trending"): kind="all"
+    return redirect(url_for("feed",kind=kind,q=request.form.get("return_q","")[:100],i=request.form.get("return_i","0")[:8]))
+@app.post("/follow/<int:pid>")
+@signed
+def follow(pid):
+    p=published(pid);u=user()
+    if not p or p["owner"]==u["id"]: abort(400)
+    with conn() as d:
+        if d.execute("DELETE FROM follows WHERE user=? AND author=?",(u["id"],p["owner"])).rowcount==0:
+            d.execute("INSERT INTO follows VALUES(?,?)",(u["id"],p["owner"]))
     return redirect(url_for("feed",q=pid))
+@app.post("/bookmark/<int:pid>")
+@signed
+def bookmark(pid):
+    p=published(pid)
+    if not p: abort(404)
+    try: n=int(request.form.get("page","0"))
+    except ValueError: abort(400)
+    if n<0 or n>=max(1,(len(p["body"])+1799)//1800): abort(400)
+    with conn() as d: d.execute("INSERT INTO bookmarks VALUES(?,?,?) ON CONFLICT(user,post) DO UPDATE SET page=excluded.page",(user()["id"],pid,n))
+    flash("Marcador guardado.")
+    return redirect(url_for("read",pid=pid,i=n))
+@app.get("/download/<int:pid>")
+def download(pid):
+    from io import BytesIO
+    p=published(pid)
+    if not p or p["kind"]=="video": abort(404)
+    data=(p["title"]+"\n\n"+p["body"]).encode("utf-8")
+    return send_file(BytesIO(data),mimetype="text/plain",as_attachment=True,download_name="NEXUS-"+str(pid)+".txt")
+@app.post("/withdraw/<int:pid>")
+@signed
+def withdraw(pid):
+    if request.form.get("confirm")!="yes": abort(400)
+    with conn() as d:
+        p=d.execute("SELECT media FROM posts WHERE id=? AND owner=? AND status IN ('pending','approved','rejected')",(pid,user()["id"])).fetchone()
+        if not p: abort(404)
+        d.execute("UPDATE posts SET status='removed',body='',title='Retirado por su autor',media=NULL WHERE id=?",(pid,))
+    if p["media"] and re.fullmatch(r"[a-f0-9]{32}\.mp4",p["media"]): (MEDIA/p["media"]).unlink(missing_ok=True)
+    flash("Publicación retirada.")
+    return redirect(url_for("mine"))
 @app.get("/saved")
 @signed
 def saved():
@@ -234,9 +291,33 @@ def privacy():
             d.execute("UPDATE users SET personalized=?,genres=? WHERE id=?",(int(request.form.get("personalized")=="yes"),json.dumps(chosen),u["id"]))
             if request.form.get("reset")=="yes":
                 d.execute("DELETE FROM reactions WHERE user=?",(u["id"],))
+                d.execute("DELETE FROM follows WHERE user=?",(u["id"],))
+                d.execute("DELETE FROM bookmarks WHERE user=?",(u["id"],))
                 d.execute("UPDATE users SET personalized=0,genres='[]' WHERE id=?",(u["id"],))
         return redirect(url_for("privacy"))
     return page("privacy",chosen=json.loads(u["genres"]))
+@app.post("/delete-account")
+@signed
+def delete_account():
+    u=user()
+    if u["admin"]: abort(403)
+    if request.form.get("confirm")!="BORRAR": abort(400)
+    with conn() as d:
+        uid=u["id"]
+        row=d.execute("SELECT password FROM users WHERE id=?",(uid,)).fetchone()
+        if not check_password_hash(row[0],request.form.get("password","")[:128]): abort(403)
+        paths=[p[0] for p in d.execute("SELECT media FROM posts WHERE owner=? AND media IS NOT NULL",(uid,))]
+        for table in ("reactions","reports","bookmarks"):
+            d.execute("DELETE FROM "+table+" WHERE user=? OR post IN (SELECT id FROM posts WHERE owner=?)",(uid,uid))
+        d.execute("DELETE FROM follows WHERE user=? OR author=?",(uid,uid))
+        d.execute("DELETE FROM ai_history WHERE user=?",(uid,))
+        d.execute("DELETE FROM quota WHERE user=?",(uid,))
+        d.execute("DELETE FROM posts WHERE owner=?",(uid,))
+        d.execute("DELETE FROM users WHERE id=?",(uid,))
+    for name in paths:
+        if re.fullmatch(r"[a-f0-9]{32}\.mp4",name): (MEDIA/name).unlink(missing_ok=True)
+    session.clear()
+    return redirect(url_for("feed"))
 @app.post("/report/<int:pid>")
 @signed
 def report(pid):
@@ -264,11 +345,17 @@ def moderate(pid):
 @app.route("/ai",methods=["GET","POST"])
 @signed
 def ai_chat():
-    reply=None;prompt=""
+    reply=None;prompt="";uid=user()["id"]
+    with conn() as d:
+        row=d.execute("SELECT messages FROM ai_history WHERE user=?",(uid,)).fetchone()
+        messages=json.loads(row[0]) if row else []
     enabled=bool(os.getenv("OPENAI_API_KEY") and os.getenv("NEXUS_AI_MODEL"))
     if request.method=="POST":
+        if request.form.get("reset")=="yes":
+            with conn() as d: d.execute("DELETE FROM ai_history WHERE user=?",(uid,))
+            return redirect(url_for("ai_chat"))
         prompt=request.form.get("prompt","").strip()
-        if not enabled: flash("IA no configurada en el servidor.");return page("ai",enabled=enabled,reply=None,prompt=prompt)
+        if not enabled: flash("IA no configurada en el servidor.");return page("ai",enabled=enabled,reply=None,prompt=prompt,messages=messages)
         if not 1<=len(prompt)<=3000: abort(400)
         uid=user()["id"]
         with conn() as d:
@@ -277,13 +364,17 @@ def ai_chat():
                 row=d.execute("SELECT count FROM quota WHERE user=? AND day=?",(key,day())).fetchone()
                 if row and row[0]>=limit: abort(429)
                 d.execute("INSERT INTO quota VALUES(?,?,1) ON CONFLICT(user,day) DO UPDATE SET count=count+1",(key,day()))
-        payload={"model":os.environ["NEXUS_AI_MODEL"],"input":prompt,"instructions":"Responde en español, de forma educativa y apropiada para todas las edades. No pidas datos personales. No facilites daño ni acceso informático no autorizado. Escribe ficción original cuando se solicite.","max_output_tokens":1800,"store":False}
+        payload={"model":os.environ["NEXUS_AI_MODEL"],"input":(messages+[{"role":"user","content":prompt}])[-10:],"instructions":"Responde en español, de forma educativa y apropiada para todas las edades. No pidas datos personales. No facilites daño ni acceso informático no autorizado. Escribe ficción original cuando se solicite.","max_output_tokens":1800,"store":False}
         try:
             req=urllib.request.Request("https://api.openai.com/v1/responses",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","Authorization":"Bearer "+os.environ["OPENAI_API_KEY"]})
             with urllib.request.urlopen(req,timeout=40) as res: result=json.load(res)
             reply="\n".join(c.get("text",c.get("refusal","")) for o in result.get("output",[]) if o.get("type")=="message" for c in o.get("content",[]) if c.get("type") in ("output_text","refusal"))
             if not reply: flash("La IA no devolvió texto.")
+            else:
+                messages=(messages+[{"role":"user","content":prompt},{"role":"assistant","content":reply[:16000]}])[-10:]
+                with conn() as d: d.execute("INSERT INTO ai_history VALUES(?,?) ON CONFLICT(user) DO UPDATE SET messages=excluded.messages",(uid,json.dumps(messages)))
+                return redirect(url_for("ai_chat"))
         except Exception: flash("IA temporalmente no disponible; comprueba configuración y cuota.")
-    return page("ai",enabled=enabled,reply=reply,prompt=prompt)
+    return page("ai",enabled=enabled,reply=reply,prompt=prompt,messages=messages)
 if __name__=="__main__":
     app.run(host="127.0.0.1",port=8080,debug=False)
