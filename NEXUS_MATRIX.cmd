@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6'
+$script:version='4.6.1'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -2184,7 +2184,7 @@ function Show-NexusAiStatus {
     Paint ('Installed supported models / Modelos compatibles: '+($models -join ', '))
     Paint 'No cloud API or per-message fee / Sin API remota ni coste por mensaje.'
 }
-function Invoke-NexusAiSetup {
+function Invoke-NexusAiSetup([switch]$Recommended){
     $exe=Find-NexusOllama
     if(!$exe){
         Paint 'Configuracion inicial gratuita: Ollama (motor local) y un modelo de IA.' Yellow
@@ -2205,7 +2205,8 @@ function Invoke-NexusAiSetup {
     Paint '1. Qwen2.5 7B (4.7 GB; recommended / recomendado)'
     Paint '2. Qwen2.5 3B (1.9 GB; lighter / ligero)'
     Paint '3. Qwen2.5 1.5B (0.99 GB; basic / basico)'
-    $choice=Read-Host 'Model number / Numero de modelo (Enter cancels)'
+    $choice=if($Recommended){'1'}else{Read-Host 'Modelo (Enter = recomendado 1; Q = cancelar)'}
+    if(!$choice){$choice='1'}
     if($choice -notin @('1','2','3')){return}
     $model=$script:aiAllowedModels[[int]$choice-1]
     if($model -notin @(Get-NexusAiInstalled)){
@@ -2272,10 +2273,17 @@ function Show-NexusAI {
         if($action -eq 'long'){Paint 'Maximo 3000 caracteres / Maximum 3000 characters' Yellow;continue}
         $model=Get-NexusAiModel
         if(!$model){
-            Paint 'MENSAJE NO ENVIADO: falta preparar la IA local.' Yellow
-            Show-NexusAiStatus
-            Paint 'Escribe /setup para configurar, /status para comprobar, o /exit para salir.' Gray
-            continue
+            Paint 'PRIMER USO: tu mensaje se conserva mientras preparamos la IA.' Yellow
+            Paint 'Motor gratuito Ollama y modelo Qwen2.5 7B (aprox. 4.7 GB de modelo). No hay tarifa por mensaje.'
+            if(Confirm-Nexus 'Configurar ahora la IA para responder a este mensaje?'){
+                try{Invoke-NexusAiSetup -Recommended}catch{if($script:homeRequested){throw};Paint ('Configuracion fallida: '+$_.Exception.Message) Yellow}
+                $model=Get-NexusAiModel
+            }
+            if(!$model){
+                Paint 'IA no preparada; no se ha enviado el mensaje. Puedes reintentar con /setup.' Yellow
+                continue
+            }
+            Paint 'Modelo listo. Enviando tu mensaje original...' Green
         }
         $script:aiHistory.Add(@{role='user';content=$q})
         Paint 'NEXUS AI // Pensando...' Gray
@@ -2889,7 +2897,7 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         if(!$q){return}
         $aiStatus.Text='Buscando modelo local...';$aiStatus.Refresh()
         try{$model=& $modelFn}catch{$model=$null}
-        if(!$model -or $model -notin $allowed){$aiStatus.Text='Modelo no disponible. Pulsa MODELOS para configurar Ollama.';return}
+        if(!$model -or $model -notin $allowed){$aiStatus.Text='Primera configuracion necesaria. Se abrira el asistente de instalacion.';if([Windows.Forms.MessageBox]::Show('Configurar la IA local gratuita ahora? Se descargara el motor y un modelo con tu permiso.','NEXUS AI','YesNo') -eq 'Yes'){& $choose 'aisetup'};return}
         $ctx.Model=$model;$ctx.Pending=$q;$ctx.Reply='';$ctx.Started=Get-Date
         $msgs=@(@{role='system';content='You are NEXUS AI, a helpful educational and creative assistant for all ages. Reply in the user language. Do not request private data or assist harmful or unauthorized computer activity. Never claim to control the PC. Write original age-appropriate fiction.'})+@($ctx.Chat.ToArray()|Select-Object -Last 8)+@(@{role='user';content=$q})
         $payload=@{model=$model;messages=$msgs;stream=$true;options=@{num_ctx=4096;num_predict=1800};keep_alive='2m'}|ConvertTo-Json -Depth 8 -Compress
@@ -3267,7 +3275,7 @@ function Get-NexusMediaFeed {
     $all+=@(Get-NexusLocalBooks|ForEach-Object {[pscustomobject]@{Id=$_.Id;Title=$_.Title;Kind=$_.Kind;Genre=$_.Genre;Date=$_.Date;Body=$_.Body;Author='Biblioteca privada de este equipo';Status='local-only'}})
     return $all
 }
-function Show-NexusUploadCenter {
+function Show-NexusUploadCenter([switch]$Test){
     Add-Type -AssemblyName System.Windows.Forms,System.Drawing
     $f=New-Object Windows.Forms.Form
     $f.Text='NEXUS // CREATE & UPLOAD';$f.ClientSize=New-Object Drawing.Size(720,580);$f.MinimumSize=New-Object Drawing.Size(620,520);$f.StartPosition='CenterScreen'
@@ -3293,13 +3301,12 @@ function Show-NexusUploadCenter {
     $body=New-Object Windows.Forms.TextBox;$body.Dock='Fill';$body.Multiline=$true;$body.ScrollBars='Vertical';$body.MaxLength=200000;$root.Controls.Add($body,0,7)
     $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.Dock='Fill';$root.Controls.Add($actions,0,8)
     $save=New-Object Windows.Forms.Button;$save.Width=170;$save.Height=40;$save.Text='GUARDAR BORRADOR';$actions.Controls.Add($save)
-    $pub=New-Object Windows.Forms.Button;$pub.Width=140;$pub.Height=40;$pub.Text='PUBLICAR ONLINE';$pub.Enabled=$false;$actions.Controls.Add($pub)
+    $pub=New-Object Windows.Forms.Button;$pub.Width=140;$pub.Height=40;$pub.Text='PUBLICAR ONLINE';$pub.Enabled=$true;$pub.FlatStyle='Flat';$pub.BackColor=[Drawing.Color]::FromArgb(45,235,135);$pub.ForeColor=[Drawing.Color]::FromArgb(4,20,10);$pub.Font=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold);$actions.Controls.Add($pub)
     $clear=New-Object Windows.Forms.Button;$clear.Width=100;$clear.Height=40;$clear.Text='QUITAR ARCHIVO';$actions.Controls.Add($clear)
     $back=New-Object Windows.Forms.Button;$back.Width=115;$back.Height=40;$back.Text='INICIO (F12)';$actions.Controls.Add($back)
     $status=New-Object Windows.Forms.Label;$status.Dock='Fill';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB';$root.Controls.Add($status,0,9)
     foreach($t in @($title,$body)){$t.BackColor=[Drawing.Color]::FromArgb(10,32,18);$t.ForeColor=[Drawing.Color]::White}
-    $ctx=[pscustomobject]@{File='';Busy=$false;Cancel=$false;LastId=''}
-    $importFn=(Get-Command Import-NexusMedia -CommandType Function).ScriptBlock
+    $ctx=[pscustomobject]@{File='';Busy=$false;Cancel=$false}
     $limitFn=(Get-Command Get-NexusAssetLimit -CommandType Function).ScriptBlock
     $choose.Add_Click({
         $dialog=New-Object Windows.Forms.OpenFileDialog
@@ -3310,40 +3317,61 @@ function Show-NexusUploadCenter {
             $i=Get-Item -LiteralPath $dialog.FileName
             $limit=& $limitFn $i.Extension
             if(!$limit -or $i.Length -lt 1 -or $i.Length -gt $limit){$status.Text='Archivo fuera del limite permitido.';return}
-            $ctx.File=$i.FullName;$fileInfo.Text=$i.Name+' / '+[math]::Round($i.Length/1000000,2)+' MB'
+            $ctx.File=$i.FullName;$fileInfo.Text=$i.Name+' / '+$i.Length.ToString('N0')+' bytes'
             if(!$title.Text.Trim()){$title.Text=$i.BaseName.Substring(0,[math]::Min(100,$i.BaseName.Length))}
             if($i.Extension -eq '.txt'){$kind.SelectedIndex=1}
-            $status.Text='Escribe una descripcion para PDF/MP4 y guarda una copia privada.'
+            $status.Text='Archivo seleccionado. Puedes pulsar PUBLICAR ONLINE directamente.'
         }catch{$status.Text='No se pudo seleccionar el archivo.'}finally{$dialog.Dispose()}
     }.GetNewClosure())
     $clear.Add_Click({$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB'}.GetNewClosure())
     $back.Add_Click({if($ctx.Busy){$ctx.Cancel=$true}else{$f.Close()}}.GetNewClosure())
-    $pub.Add_Click({if(!$ctx.Busy -and $ctx.LastId){$f.Tag='publish '+$ctx.LastId;$f.Close()}}.GetNewClosure())
-    $save.Add_Click({
+    $submit={
+        param([bool]$online)
         if($ctx.Busy){return}
         if(!$title.Text.Trim()){$status.Text='Escribe un titulo.';return}
-        if([Windows.Forms.MessageBox]::Show('Guardar contenido propio o autorizado solo en este equipo? No se publicara en Internet.','NEXUS','YesNo') -ne 'Yes'){return}
-        $ctx.Busy=$true;$ctx.Cancel=$false;$save.Enabled=$false;$choose.Enabled=$false;$clear.Enabled=$false;$back.Text='CANCELAR COPIA'
-        try{
-            $progress={
-                param($done,$total)
-                if($ctx.Cancel){throw 'Copia cancelada'}
-                $status.Text=('Copiando y calculando SHA-256: '+[math]::Round(100*$done/$total,1)+'%')
-                [Windows.Forms.Application]::DoEvents()
-                if($ctx.Cancel){throw 'Copia cancelada'}
-            }.GetNewClosure()
-            $k=if($kind.SelectedIndex -eq 0){'short'}else{'book'}
-            $p=& $importFn $ctx.File $title.Text.Trim() ([string]$genre.SelectedItem) $body.Text $k $progress
-            $ctx.LastId=$p.Id;$pub.Enabled=$true
-            $status.Text='BORRADOR GUARDADO: '+$p.Id+' | Publicar online comprueba el servidor.'
-            $body.Clear();$title.Clear();$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.'
-        }catch{$status.Text='No guardado: '+$_.Exception.Message}finally{
-            $ctx.Busy=$false;$save.Enabled=$true;$choose.Enabled=$true;$clear.Enabled=$true;$back.Text='INICIO (F12)'
+        if(!$ctx.File -and !$body.Text.Trim()){$status.Text='Escribe texto o selecciona un archivo.';return}
+        if($ctx.File){
+            try{
+                $item=Get-Item -LiteralPath $ctx.File -ErrorAction Stop
+                if($online -and $item.Extension -ne '.txt' -and $item.Length -gt 25000000){$status.Text='Limite ONLINE gratuito: 25 MB. Guarda el original localmente.';return}
+            }catch{$status.Text='No se encuentra el archivo seleccionado.';return}
         }
-    }.GetNewClosure())
+        $k=if($kind.SelectedIndex -eq 0){'short'}else{'book'}
+        if(!$ctx.File -and $k -eq 'short' -and $body.TextLength -gt 1500){$status.Text='Selecciona Libro para textos largos (short: 1500 caracteres).';return}
+        $f.Tag=[pscustomobject]@{Online=$online;File=$ctx.File;Title=$title.Text.Trim();Genre=[string]$genre.SelectedItem;Body=$body.Text;Kind=$k}
+        $f.Close()
+    }.GetNewClosure()
+    $pub.Add_Click({& $submit $true}.GetNewClosure())
+    $save.Add_Click({& $submit $false}.GetNewClosure())
     $f.KeyPreview=$true;$f.Add_KeyDown({param($sender,$event)if($event.KeyCode -eq [Windows.Forms.Keys]::F12){$event.Handled=$true;if($ctx.Busy){$ctx.Cancel=$true}else{$f.Close()}}}.GetNewClosure())
     $f.Add_FormClosing({param($sender,$event)if($ctx.Busy){$ctx.Cancel=$true;$event.Cancel=$true}}.GetNewClosure())
-    try{[void]$f.ShowDialog();if($f.Tag){$script:queuedCommand=[string]$f.Tag}}finally{$f.Dispose()}
+    if($Test){
+        try{
+            if(!$pub.Enabled){throw 'Publish button disabled before draft'}
+            $title.Text='Test title';$body.Text='Test body'
+            $f.Show();[Windows.Forms.Application]::DoEvents()
+            $pub.PerformClick()
+            if(!$f.Tag -or !$f.Tag.Online -or $f.Tag.Title -ne 'Test title'){throw 'Direct online click failed'}
+            Write-Host '[PASS] Media Studio direct online button (no draft or network)'
+        }finally{$f.Dispose()}
+        return
+    }
+    $selection=$null
+    try{[void]$f.ShowDialog();$selection=$f.Tag}finally{$f.Dispose()}
+    if(!$selection){return}
+    if(!$selection.Online -and !(Confirm-Nexus 'Guardar solo un borrador privado?')){return}
+    try{
+        $p=Import-NexusMedia $selection.File $selection.Title $selection.Genre $selection.Body $selection.Kind {
+            param($done,$total)
+            Write-Progress -Activity 'Preparando archivo' -PercentComplete (100*$done/$total)
+            Test-NexusHomeKey
+        }
+        if(!$p.Id){throw 'No se pudo preparar el contenido'}
+        if($selection.Online){
+            Paint 'Preparado. Continuamos con tu cuenta y el envio mundial.'
+            Send-NexusCloudPublication $p.Id
+        }else{Paint ('Borrador privado: '+$p.Id)}
+    }finally{Write-Progress -Activity 'Preparando archivo' -Completed}
 }
 function Open-NexusMedia($id){
     if(!$id){$id=Read-Host 'ID M... del archivo privado'}
@@ -3505,6 +3533,11 @@ function Send-NexusCloudPublication($id){
     if($alias -notmatch '^[A-Za-z0-9_-]{3,24}$' -or $alias -match '^nexus'){Paint 'Alias no permitido' Yellow;return}
     $session=$null;$pid='';$created=$false
     try{
+        Paint '1. Iniciar sesion con una cuenta Nexus existente'
+        Paint '2. Crear cuenta gratuita y verificar correo'
+        $choice=Read-Host 'Opcion (Enter = 1)'
+        if($choice -eq '2'){Register-NexusCloud;Paint ('Cuando verifiques el correo, ejecuta publish '+$id);return}
+        if($choice -and $choice -ne '1'){return}
         $session=Get-NexusCloudSession
         if(!$session.access_token -or !$session.user.id){throw 'Cuenta no autenticada'}
         $pid=[guid]::NewGuid().ToString()
@@ -3524,7 +3557,11 @@ function Send-NexusCloudPublication($id){
         Paint 'Sera visible para otros usuarios despues de la aprobacion.'
     }catch{
         if($created -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$pid) 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
-        Paint 'Envio no confirmado. El borrador local se conserva. Comprueba tu correo y cuenta.' Yellow
+        $http='';try{$http=[int]$_.Exception.Response.StatusCode}catch{}
+        Paint ('Envio no confirmado. Borrador conservado: '+$id+' | HTTP '+$http) Yellow
+        if($http -in @(400,401,403)){Paint 'Comprueba que la cuenta existe, el correo esta verificado y los datos son correctos.' Yellow}
+        elseif($http -eq 429){Paint 'Limite de solicitudes alcanzado. Reintenta mas tarde.' Yellow}
+        else{Paint 'Comprueba la conexion y vuelve a ejecutar publish con el ID anterior.' Yellow}
     }finally{if($session.access_token){try{$null=Invoke-NexusCloud '/auth/v1/logout' 'Post' $null $session.access_token}catch{}}}
 }
 function Show-NexusCloudMine {
@@ -3763,7 +3800,7 @@ function Invoke-Calc($argText){
     switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
 }
 if($env:NEXUS_MODE -eq '--selftest'){Invoke-NexusSelfTest;return}
-if($env:NEXUS_MODE -eq '--uitest'){Show-NexusDesktop 'home' -Test;return}
+if($env:NEXUS_MODE -eq '--uitest'){Show-NexusDesktop 'home' -Test;Show-NexusUploadCenter -Test;return}
 $oldFg=$Host.UI.RawUI.ForegroundColor
 $oldBg=$Host.UI.RawUI.BackgroundColor
 $oldTitle=$Host.UI.RawUI.WindowTitle
