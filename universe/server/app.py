@@ -62,6 +62,8 @@ def admin(fn):
     return inner
 @app.before_request
 def csrf():
+    # Native API uses bearer authorization, not session-cookie authorization.
+    if request.blueprint=="native": return None
     if "csrf" not in session: session["csrf"]=secrets.token_urlsafe(32)
     if request.method=="POST":
         if not secrets.compare_digest(str(request.form.get("csrf","")),session["csrf"]): abort(403)
@@ -139,7 +141,7 @@ def feed():
             following={x[0] for x in d.execute("SELECT author FROM follows WHERE user=?",(u["id"],))}
         if kind=="trending":
             counts={x[0]:x[1] for x in d.execute("SELECT post,count(*) FROM reactions WHERE kind='like' GROUP BY post")}
-    if kind in ("short","book","video"): rows=[p for p in rows if p["kind"]==kind]
+    if kind in ("short","book","video","pdf"): rows=[p for p in rows if p["kind"]==kind]
     if kind=="following": rows=[p for p in rows if p["owner"] in following]
     if q:
         if q.isdigit(): rows=[p for p in rows if p["id"]==int(q)]
@@ -223,7 +225,10 @@ def media(pid):
     with conn() as d: p=d.execute("SELECT * FROM posts WHERE id=?",(pid,)).fetchone()
     u=user()
     if not p or not p["media"] or (p["status"]!="approved" and not(u and (u["admin"] or u["id"]==p["owner"]))): abort(404)
-    if not re.fullmatch(r"[a-f0-9]{32}\.mp4",p["media"]): abort(404)
+    if not re.fullmatch(r"[a-f0-9]{32}\.(mp4|pdf)",p["media"]): abort(404)
+    if p["kind"]=="pdf" and p["media"].endswith(".pdf"):
+        return send_file(MEDIA/p["media"],mimetype="application/pdf",as_attachment=True,download_name="NEXUS-"+str(pid)+".pdf",conditional=True)
+    if p["kind"]!="video" or not p["media"].endswith(".mp4"): abort(404)
     return send_file(MEDIA/p["media"],mimetype="video/mp4",conditional=True)
 @app.post("/reaction/<int:pid>")
 @signed
@@ -236,7 +241,7 @@ def reaction(pid):
         if d.execute("DELETE FROM reactions WHERE user=? AND post=? AND kind=?",(uid,pid,k)).rowcount==0:
             d.execute("INSERT INTO reactions VALUES(?,?,?)",(uid,pid,k))
     kind=request.form.get("return_kind","all")
-    if kind not in ("all","short","book","video","following","trending"): kind="all"
+    if kind not in ("all","short","book","video","pdf","following","trending"): kind="all"
     return redirect(url_for("feed",kind=kind,q=request.form.get("return_q","")[:100],i=request.form.get("return_i","0")[:8]))
 @app.post("/follow/<int:pid>")
 @signed
@@ -273,7 +278,7 @@ def withdraw(pid):
         p=d.execute("SELECT media FROM posts WHERE id=? AND owner=? AND status IN ('pending','approved','rejected')",(pid,user()["id"])).fetchone()
         if not p: abort(404)
         d.execute("UPDATE posts SET status='removed',body='',title='Retirado por su autor',media=NULL WHERE id=?",(pid,))
-    if p["media"] and re.fullmatch(r"[a-f0-9]{32}\.mp4",p["media"]): (MEDIA/p["media"]).unlink(missing_ok=True)
+    if p["media"] and re.fullmatch(r"[a-f0-9]{32}\.(mp4|pdf)",p["media"]): (MEDIA/p["media"]).unlink(missing_ok=True)
     flash("Publicación retirada.")
     return redirect(url_for("mine"))
 @app.get("/saved")
@@ -307,6 +312,7 @@ def delete_account():
         row=d.execute("SELECT password FROM users WHERE id=?",(uid,)).fetchone()
         if not check_password_hash(row[0],request.form.get("password","")[:128]): abort(403)
         paths=[p[0] for p in d.execute("SELECT media FROM posts WHERE owner=? AND media IS NOT NULL",(uid,))]
+        staged=[p[0] for p in d.execute("SELECT id FROM native_uploads WHERE uid=?",(uid,))]
         for table in ("reactions","reports","bookmarks"):
             d.execute("DELETE FROM "+table+" WHERE user=? OR post IN (SELECT id FROM posts WHERE owner=?)",(uid,uid))
         d.execute("DELETE FROM follows WHERE user=? OR author=?",(uid,uid))
@@ -314,8 +320,10 @@ def delete_account():
         d.execute("DELETE FROM quota WHERE user=?",(uid,))
         d.execute("DELETE FROM posts WHERE owner=?",(uid,))
         d.execute("DELETE FROM users WHERE id=?",(uid,))
+    for sid in staged:
+        if re.fullmatch(r"[a-f0-9]{32}",sid): (ROOT/"incoming"/(sid+".part")).unlink(missing_ok=True)
     for name in paths:
-        if re.fullmatch(r"[a-f0-9]{32}\.mp4",name): (MEDIA/name).unlink(missing_ok=True)
+        if re.fullmatch(r"[a-f0-9]{32}\.(mp4|pdf)",name): (MEDIA/name).unlink(missing_ok=True)
     session.clear()
     return redirect(url_for("feed"))
 @app.post("/report/<int:pid>")
@@ -376,5 +384,8 @@ def ai_chat():
                 return redirect(url_for("ai_chat"))
         except Exception: flash("IA temporalmente no disponible; comprueba configuración y cuota.")
     return page("ai",enabled=enabled,reply=reply,prompt=prompt,messages=messages)
+from native_upload import install as install_native_uploads
+install_native_uploads(app,conn,ROOT,MEDIA,GENRES,allowed_text,attempt,day)
+
 if __name__=="__main__":
     app.run(host="127.0.0.1",port=8080,debug=False)
