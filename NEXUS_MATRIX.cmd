@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.4'
+$script:version='4.4.1'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -1604,6 +1604,7 @@ function Invoke-NexusSelfTest {
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        AiInput=((Get-NexusAiInputAction 'Hola') -eq 'message' -and (Get-NexusAiInputAction '') -eq 'empty' -and (Get-NexusAiInputAction '/setup') -eq 'setup' -and (Get-NexusAiInputAction '/exit') -eq 'exit')
         LikesRank=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@();Likes=@('A')})))[0].Id -eq 'A')
         FeedOrder=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@('Ciencia')})))[0].Id -eq 'A')
     }
@@ -2116,13 +2117,26 @@ function Get-NexusAiInstalled {
 }
 function Get-NexusAiModel {
     $installed=@(Get-NexusAiInstalled)
-    $state=Read-NexusState 'ai-local.json'
+    $state=$null
+    try{$state=Read-NexusState 'ai-local.json'}catch{}
     if($state -and $state.Model -in $installed){return [string]$state.Model}
     foreach($model in $script:aiAllowedModels){if($model -in $installed){return $model}}
 }
 function Show-NexusAiStatus {
     $models=@(Get-NexusAiInstalled)
-    if(!$models.Count){Paint 'LOCAL AI NOT READY / IA LOCAL NO PREPARADA. Run aisetup / Ejecuta aisetup' Yellow;return}
+    if(!$models.Count){
+        $exe=Get-Command ollama.exe -ErrorAction SilentlyContinue
+        Paint 'IA LOCAL NO PREPARADA / LOCAL AI NOT READY' Yellow
+        if(!$exe){Paint 'Ollama no detectado. Instala https://ollama.com/download/windows y vuelve a abrir NEXUS.' Yellow}
+        else{
+            try{
+                $null=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 4 -MaximumRedirection 0 -ErrorAction Stop
+                Paint 'Ollama responde, pero falta un modelo compatible. Ejecuta aisetup.' Yellow
+            }catch{Paint 'Ollama instalado, pero no responde. Abre Ollama desde Inicio de Windows y vuelve a probar.' Yellow}
+        }
+        Paint 'Todavia no se ha enviado ningun mensaje. / No message sent yet.' Gray
+        return
+    }
     Paint ('LOCAL AI READY / IA LOCAL LISTA: '+(Get-NexusAiModel))
     Paint ('Installed supported models / Modelos compatibles: '+($models -join ', '))
     Paint 'No cloud API or per-message fee / Sin API remota ni coste por mensaje.'
@@ -2162,28 +2176,55 @@ function Invoke-NexusAiText($messages,$maxTokens=1000){
 function Open-NexusAiWeb {
     if(Confirm-Nexus 'Open ChatGPT in your browser? / Abrir ChatGPT en navegador?'){Start-Process 'https://chatgpt.com/'}
 }
+function Get-NexusAiInputAction($q){
+    if($null -eq $q){return 'exit'}
+    $v=([string]$q).Trim()
+    switch($v.ToLowerInvariant()){
+        '/exit'{return 'exit'}
+        '/clear'{return 'clear'}
+        '/setup'{return 'setup'}
+        '/status'{return 'status'}
+        '/retry'{return 'status'}
+    }
+    if(!$v){return 'empty'}
+    if($v.Length -gt 3000){return 'long'}
+    return 'message'
+}
 function Show-NexusAI {
-    $model=Get-NexusAiModel
-    if(!$model){Show-NexusAiStatus;return}
     Clear-Host
     Paint '============================================================'
     Paint '                 N E X U S  //  A I'
-    Paint ('LOCAL MODEL / MODELO LOCAL: '+$model)
-    Paint 'No browser / Sin navegador | /clear | /exit'
-    Paint 'Responses may be wrong / Las respuestas pueden contener errores'
+    Paint 'ENTER: ENVIAR | /setup: CONFIGURAR | /status: ESTADO'
+    Paint '/clear: BORRAR CHAT | /exit: VOLVER A NEXUS'
+    Paint 'IA local. Las respuestas pueden contener errores.'
     Paint '============================================================'
+    Show-NexusAiStatus
     foreach($m in @($script:aiHistory.ToArray()|Select-Object -Last 6)){
         if($m.role -eq 'user'){Paint 'TU >' Cyan}else{Paint 'NEXUS AI >'}
         Write-Host $m.content
     }
     while($true){
-        $q=Read-Host 'TU'
-        if($null -eq $q -or $q -eq '/exit'){return}
-        if($q -eq '/clear'){$script:aiHistory.Clear();Paint 'Conversation cleared / Conversacion borrada';continue}
-        if(!$q.Trim()){continue}
-        if($q.Length -gt 3000){Paint 'Maximum 3000 characters / Maximo 3000 caracteres' Yellow;continue}
+        $q=Read-Host 'TU (Enter envia)'
+        $action=Get-NexusAiInputAction $q
+        if($action -eq 'exit'){return}
+        if($action -eq 'empty'){continue}
+        if($action -eq 'clear'){$script:aiHistory.Clear();Paint 'Conversacion borrada / Conversation cleared';continue}
+        if($action -eq 'status'){Show-NexusAiStatus;continue}
+        if($action -eq 'setup'){
+            try{Invoke-NexusAiSetup}catch{Paint ('Configuracion fallida: '+$_.Exception.Message) Yellow}
+            Paint 'Sigues dentro del chat. Escribe /status o tu mensaje.' Gray
+            continue
+        }
+        if($action -eq 'long'){Paint 'Maximo 3000 caracteres / Maximum 3000 characters' Yellow;continue}
+        $model=Get-NexusAiModel
+        if(!$model){
+            Paint 'MENSAJE NO ENVIADO: falta preparar la IA local.' Yellow
+            Show-NexusAiStatus
+            Paint 'Escribe /setup para configurar, /status para comprobar, o /exit para salir.' Gray
+            continue
+        }
         $script:aiHistory.Add(@{role='user';content=$q})
-        Paint 'NEXUS AI // Thinking / Pensando...' Gray
+        Paint 'NEXUS AI // Pensando...' Gray
         try{
             $answer=Invoke-NexusAiText $script:aiHistory.ToArray() 1200
             $script:aiHistory.Add(@{role='assistant';content=$answer})
@@ -2193,7 +2234,8 @@ function Show-NexusAI {
             Write-Host ''
         }catch{
             $script:aiHistory.RemoveAt($script:aiHistory.Count-1)
-            Paint ('Local generation failed / Fallo de generacion local: '+$_.Exception.Message) Yellow
+            Paint ('No se pudo generar la respuesta: '+$_.Exception.Message) Yellow
+            Paint 'El chat sigue abierto. Prueba /status o /setup.' Gray
         }
     }
 }
@@ -2759,7 +2801,7 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
     $send=& $makeButton 'ENVIAR' 110;$stop=& $makeButton 'DETENER' 110;$clear=& $makeButton 'BORRAR CHAT' 130;$setup=& $makeButton 'MODELOS' 110;$export=& $makeButton 'EXPORTAR' 110
     $stop.Enabled=$false
     foreach($b in @($send,$stop,$clear,$setup,$export)){$chatBar.Controls.Add($b)}
-    $aiStatus=& $makeLabel 'Local, sin navegador. Escribe una pregunta. El modelo puede equivocarse.'
+    $aiStatus=& $makeLabel 'Enter: enviar | Shift+Enter: nueva linea | MODELOS: configurar IA local.'
     $chat.Controls.Add($aiStatus,0,4)
     $append={
         param([string]$txt,[Drawing.Color]$color)
@@ -2826,6 +2868,14 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
             $aiStatus.Text=('Generando con '+$model+' ...')
         }catch{& $finish $false 'No se pudo iniciar el proceso de IA.'}
     }.GetNewClosure())
+    $prompt.Add_KeyDown({
+        param($sender,$event)
+        if($event.KeyCode -eq [Windows.Forms.Keys]::Enter -and !$event.Shift){
+            $event.SuppressKeyPress=$true;$event.Handled=$true
+            if($send.Enabled){$send.PerformClick()}
+        }
+    }.GetNewClosure())
+    $f.Add_Shown({if($ctx.Page -eq 'chat'){[void]$prompt.Focus()}}.GetNewClosure())
     $stop.Add_Click({
         if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue;$ctx.Job=$null}
         & $finish $false 'Generacion detenida. El fragmento no se conserva en el contexto.'
