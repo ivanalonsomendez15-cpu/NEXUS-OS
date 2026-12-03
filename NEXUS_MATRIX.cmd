@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.5.1'
+$script:version='4.6'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -134,7 +134,7 @@ Add-Command 'post' 'Write a private short text draft' 'Escribir borrador de text
 Add-Command 'read' 'Read local or shared text with page navigation' 'Leer texto local o compartido con paginas' 'Universe' { Show-NexusReader $argText }
 Add-Command 'bookopen' 'Export text and offer Windows Notepad reader' 'Exportar texto y ofrecer lector Bloc de notas' 'Universe' { Export-NexusBook $argText 'txt' }
 Add-Command 'bookpdf' 'Open print-ready local HTML for Windows Print to PDF' 'Abrir HTML local para imprimir a PDF en Windows' 'Universe' { Export-NexusBook $argText 'html' }
-Add-Command 'publish' 'Submit local content directly to a compatible moderated server when enabled' 'Enviar contenido local directamente a revision si el servidor lo permite' 'Universe' { Send-NexusNativePublication $argText }
+Add-Command 'publish' 'Submit local content to worldwide moderated Supabase feed' 'Enviar contenido a revision mundial de Supabase' 'Universe' { Send-NexusCloudPublication $argText }
 Add-Command 'like' 'Toggle local like for current publication' 'Alternar me gusta local de publicacion actual' 'Universe' { Set-NexusUniverseReaction 'Likes' }
 Add-Command 'save' 'Toggle local favorite for current publication' 'Alternar favorito local de publicacion actual' 'Universe' { Set-NexusUniverseReaction 'Saved' }
 Add-Command 'saved' 'List locally saved shared publications' 'Listar publicaciones compartidas guardadas localmente' 'Universe' { $p=Get-NexusUniversePrefs;Show-NexusCatalogTable @(Get-NexusGlobalCatalog|Where-Object {$_.Id -in $p.Saved}) }
@@ -155,12 +155,12 @@ Add-Command 'globalbooks' 'Open shared moderated book catalog' 'Abrir biblioteca
 Add-Command 'globalshorts' 'Open shared moderated short-text feed' 'Abrir textos cortos compartidos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=short' }
 Add-Command 'globalpost' 'Open authenticated submission page' 'Abrir pagina autenticada de envio' 'Universe' { Open-NexusCommunity '/write' }
 Add-Command 'globallogin' 'Open account sign-in page' 'Abrir pagina de inicio de sesion' 'Universe' { Open-NexusCommunity '/login' }
-Add-Command 'globalsignup' 'Open invitation-based account registration' 'Abrir registro de cuenta por invitacion' 'Universe' { Open-NexusCommunity '/signup' }
+Add-Command 'globalsignup' 'Register worldwide account using email confirmation' 'Registrar cuenta mundial con confirmacion de correo' 'Universe' { Register-NexusCloud }
 Add-Command 'globalai' 'Open integrated local AI instead of a browser' 'Abrir IA local integrada sin navegador' 'Universe' { Show-NexusAI }
 Add-Command 'globalprivacy' 'Open account privacy and recommendations' 'Abrir privacidad y recomendaciones de cuenta' 'Universe' { Open-NexusCommunity '/privacy' }
 Add-Command 'globalfavorites' 'Open account-scoped favorites' 'Abrir favoritos asociados a la cuenta' 'Universe' { Open-NexusCommunity '/saved' }
 Add-Command 'globalmoderate' 'Open role-protected moderation queue' 'Abrir cola de moderacion protegida por rol' 'Universe' { Open-NexusCommunity '/moderation' }
-Add-Command 'globalmine' 'Open submission status for signed-in account' 'Abrir estado de envios de cuenta autenticada' 'Universe' { Open-NexusCommunity '/mine' }
+Add-Command 'globalmine' 'Show worldwide submission status for authenticated account' 'Consultar estado de envios mundiales' 'Universe' { Show-NexusCloudMine }
 Add-Command 'aisetup' 'Choose and download a local model with consent' 'Elegir y descargar modelo local con permiso' 'Universe' { Invoke-NexusAiSetup }
 Add-Command 'aistatus' 'Check local AI and installed model' 'Comprobar IA local y modelo instalado' 'Universe' { Show-NexusAiStatus }
 Add-Command 'aiclear' 'Clear AI conversation from memory' 'Borrar conversacion IA de memoria' 'Universe' { $script:aiHistory.Clear();Paint 'Conversation cleared / Conversacion borrada' }
@@ -1972,6 +1972,7 @@ function Get-NexusBookItem($id){
     if(!$id -and $script:universeQueue.Count){return $script:universeQueue[$script:universeIndex]}
     if(!$id){$id=Read-Host 'Book or post ID / ID de libro o publicacion'}
     if($id -match '^\d{1,8}$'){$id='N'+([long]$id).ToString('D4')}
+    if($id -match '^G[a-f0-9]{32}$'){return (Get-NexusCloudFeed|Where-Object Id -eq $id|Select-Object -First 1)}
     if($id -match '^B[a-f0-9]{32}$'){return (Get-NexusLocalBooks|Where-Object Id -eq $id|Select-Object -First 1)}
     if($id -match '^N\d{4,8}$'){return (Get-NexusGlobalCatalog|Where-Object Id -eq $id|Select-Object -First 1)}
     Paint 'Invalid ID / ID no valido' Yellow
@@ -3261,6 +3262,7 @@ function Import-NexusMedia($file,$title,$genre,$body,$kind,[scriptblock]$progres
 }
 function Get-NexusMediaFeed {
     $all=@(Get-NexusGlobalCatalog)
+    $all+=@(Get-NexusCloudFeed)
     $all+=@(Get-NexusMediaItems)
     $all+=@(Get-NexusLocalBooks|ForEach-Object {[pscustomobject]@{Id=$_.Id;Title=$_.Title;Kind=$_.Kind;Genre=$_.Genre;Date=$_.Date;Body=$_.Body;Author='Biblioteca privada de este equipo';Status='local-only'}})
     return $all
@@ -3278,7 +3280,7 @@ function Show-NexusUploadCenter {
     }
     $f.Controls.Add($root)
     $lab=New-Object Windows.Forms.Label;$lab.Dock='Fill';$lab.Text='CREAR PUBLICACION / MEDIA STUDIO';$lab.Font=New-Object Drawing.Font('Segoe UI',18,[Drawing.FontStyle]::Bold);$root.Controls.Add($lab,0,0)
-    $notice=New-Object Windows.Forms.Label;$notice.Dock='Fill';$notice.Text='BORRADOR LOCAL. Publicacion mundial requiere servidor habilitado.';$root.Controls.Add($notice,0,1)
+    $notice=New-Object Windows.Forms.Label;$notice.Dock='Fill';$notice.Text='ONLINE: textos y archivos hasta 25 MB; originales locales hasta 5 GB.';$root.Controls.Add($notice,0,1)
     $choose=New-Object Windows.Forms.Button;$choose.Dock='Fill';$choose.Text='SELECCIONAR ARCHIVO (.txt, .pdf, .mp4)';$root.Controls.Add($choose,0,2)
     $fileInfo=New-Object Windows.Forms.Label;$fileInfo.Dock='Fill';$fileInfo.Text='Sin archivo: escribe texto directamente.';$fileInfo.AutoEllipsis=$true;$root.Controls.Add($fileInfo,0,3)
     $title=New-Object Windows.Forms.TextBox;$title.Dock='Fill';$title.MaxLength=100;$root.Controls.Add($title,0,4)
@@ -3450,6 +3452,89 @@ function Send-NexusNativePublication($id){
         if($token){try{[void](Invoke-RestMethod -Uri ($base+'/api/native/logout') -Method Post -Headers $headers -MaximumRedirection 0 -TimeoutSec 5 -ErrorAction Stop)}catch{}}
         $token='';$headers=@{}
     }
+}
+
+
+$script:cloudUrl='https://atdixjhbxqjfhfcfqzyy.supabase.co'
+$script:cloudKey='sb_publishable_EKvgw1v1yrB2Qx349N660A_yhnm2Iy1'
+function Invoke-NexusCloud($route,$method='Get',$body=$null,$token=''){
+    $h=@{apikey=$script:cloudKey}
+    if($token){$h.Authorization='Bearer '+$token}
+    $args2=@{Uri=($script:cloudUrl+$route);Method=$method;Headers=$h;TimeoutSec=30;MaximumRedirection=0;ErrorAction='Stop'}
+    if($null -ne $body){$args2.ContentType='application/json';$args2.Body=[Text.Encoding]::UTF8.GetBytes(($body|ConvertTo-Json -Depth 6 -Compress))}
+    Invoke-RestMethod @args2
+}
+function Get-NexusCloudFeed {
+    try{
+        $rows=Invoke-NexusCloud '/rest/v1/nexus_posts?select=id,alias,title,body,kind,genre,created_at,status,media_path,media_bytes&status=eq.approved&order=created_at.desc&limit=100'
+        foreach($p in @($rows)){
+            if(!$p.id -or $p.status -ne 'approved'){continue}
+            [pscustomobject]@{Id=('G'+([guid]$p.id).ToString('N'));Title=(Convert-NexusPlain $p.title);Body=(Convert-NexusPlain $p.body);Kind=$p.kind;Genre=$p.genre;Date=([string]$p.created_at).Substring(0,10);Author=(Convert-NexusPlain $p.alias);Status='online';MediaPath=$p.media_path;Bytes=$p.media_bytes}
+        }
+    }catch{Paint 'Feed mundial temporalmente no disponible' Yellow}
+}
+function Get-NexusCloudSession($signup=$false){
+    $email=Read-Host 'Correo de cuenta NEXUS (privado, no se publica)'
+    if($email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$'){throw 'Correo invalido'}
+    $sec=Microsoft.PowerShell.Utility\Read-Host 'Contrasena de cuenta NEXUS' -AsSecureString
+    $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try{
+        $pw=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+        if($signup -and $pw.Length -lt 12){throw 'Usa al menos 12 caracteres'}
+        if($signup){$route='/auth/v1/signup'}else{$route='/auth/v1/token?grant_type=password'}
+        $result=Invoke-NexusCloud $route 'Post' @{email=$email;password=$pw}
+        return $result
+    }finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$sec.Dispose();$pw=$null}
+}
+function Register-NexusCloud {
+    try{
+        if(!(Confirm-Nexus 'Crear cuenta en NEXUS Universe. El correo se guarda en Supabase y no aparece en el feed. Solo contenido propio o autorizado.')){return}
+        $null=Get-NexusCloudSession $true
+        Paint 'Registro solicitado. Revisa tu correo y confirma la cuenta antes de publicar.'
+    }catch{Paint ('Registro no completado: '+$_.Exception.Message) Yellow}
+}
+function Send-NexusCloudPublication($id){
+    if(!$id){$id=Read-Host 'ID de borrador B... o archivo M...'}
+    $p=$null;$file=$null
+    if($id -match '^B[a-f0-9]{32}$'){$p=Get-NexusBookItem $id}
+    elseif($id -match '^M[a-f0-9]{32}$'){$p=Get-NexusMediaItems|Where-Object Id -eq $id|Select-Object -First 1;if($p){$file=$p.Path}}
+    if(!$p){Paint 'Borrador no encontrado' Yellow;return}
+    if($file -and $p.Bytes -gt 25000000){Paint 'Limite ONLINE gratuito: 25 MB. El original de hasta 5 GB sigue en tu equipo.' Yellow;return}
+    if(!(Confirm-Nexus 'Enviar a revision mundial? Solo contenido propio/autorizado, sin datos personales ni material inapropiado.')){return}
+    $alias=Read-Host 'Alias publico (3-24 letras, numeros, guion)'
+    if($alias -notmatch '^[A-Za-z0-9_-]{3,24}$' -or $alias -match '^nexus'){Paint 'Alias no permitido' Yellow;return}
+    $session=$null;$pid='';$created=$false
+    try{
+        $session=Get-NexusCloudSession
+        if(!$session.access_token -or !$session.user.id){throw 'Cuenta no autenticada'}
+        $pid=[guid]::NewGuid().ToString()
+        $row=@{id=$pid;alias=$alias;title=$p.Title;body=[string]$p.Body;kind=$p.Kind;genre=$p.Genre;original=$true}
+        if($file){
+            $row.media_path=[string]$session.user.id+'/'+$pid+$p.Extension;$row.media_bytes=[long]$p.Bytes
+            if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $p.SHA256){throw 'Archivo local modificado'}
+        }
+        $null=Invoke-NexusCloud '/rest/v1/nexus_posts' 'Post' $row $session.access_token
+        $created=$true
+        if($file){
+            $mime=if($p.Kind -eq 'pdf'){'application/pdf'}else{'video/mp4'}
+            $h=@{apikey=$script:cloudKey;Authorization=('Bearer '+$session.access_token);'x-upsert'='false'}
+            $null=Invoke-RestMethod -Uri ($script:cloudUrl+'/storage/v1/object/nexus-media/'+$row.media_path) -Headers $h -Method Post -ContentType $mime -InFile $file -TimeoutSec 180 -MaximumRedirection 0 -ErrorAction Stop
+        }
+        Paint ('ENVIADO A REVISION MUNDIAL: G'+([guid]$pid).ToString('N'))
+        Paint 'Sera visible para otros usuarios despues de la aprobacion.'
+    }catch{
+        if($created -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$pid) 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
+        Paint 'Envio no confirmado. El borrador local se conserva. Comprueba tu correo y cuenta.' Yellow
+    }finally{if($session.access_token){try{$null=Invoke-NexusCloud '/auth/v1/logout' 'Post' $null $session.access_token}catch{}}}
+}
+function Show-NexusCloudMine {
+    try{
+        $session=Get-NexusCloudSession
+        if(!$session.access_token){return}
+        try{
+            Invoke-NexusCloud ('/rest/v1/nexus_posts?owner=eq.'+$session.user.id+'&select=id,title,kind,status,created_at&order=created_at.desc') 'Get' $null $session.access_token|Format-Table -Wrap|Out-Host
+        }finally{try{$null=Invoke-NexusCloud '/auth/v1/logout' 'Post' $null $session.access_token}catch{}}
+    }catch{Paint 'No se pudo consultar la cuenta' Yellow}
 }
 
 function Get-RainLine($width) {
