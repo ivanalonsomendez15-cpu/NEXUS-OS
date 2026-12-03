@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='3.4'
+$script:version='3.5'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -52,8 +52,8 @@ Add-Command 'rchannel' 'Measure overlap and offer reversible OpenWrt 2.4 GHz cha
 Add-Command 'rdns' 'Compare DNS and open authorized router settings' 'Comparar DNS y abrir configuracion autorizada del router' 'Router' { Show-NexusRouterTask 'dns' }
 Add-Command 'rqos' 'Assess latency and open authorized QoS settings' 'Evaluar latencia y abrir ajustes QoS autorizados' 'Router' { Show-NexusRouterTask 'qos' }
 Add-Command 'rdevices' 'Show cached local neighbors and offer router client list access' 'Mostrar vecinos locales y ofrecer acceso a lista del router' 'Router' { Get-NetNeighbor -AddressFamily IPv4 | Where-Object {$_.State -in @('Reachable','Stale','Delay','Probe')} | Select-Object InterfaceAlias,IPAddress,State | Format-Table | Out-Host; Show-NexusRouterTask 'devices' }
-Add-Command 'rbackup' 'Open authorized router interface for vendor backup' 'Abrir interfaz autorizada para copia del fabricante' 'Router' { Show-NexusRouterTask 'backup' }
-Add-Command 'rfirmware' 'Open authorized router interface for vendor firmware check' 'Abrir interfaz autorizada para comprobar firmware del fabricante' 'Router' { Show-NexusRouterTask 'firmware' }
+Add-Command 'rbackup' 'Save non-secret OpenWrt radio settings or open full vendor backup' 'Guardar ajustes no secretos OpenWrt o abrir copia completa oficial' 'Router' { if(Confirm-Nexus 'Save selective settings from owned OpenWrt? / Guardar ajustes selectivos de OpenWrt propio?'){Save-NexusRouterSettings}else{Show-NexusRouterTask 'backup'} }
+Add-Command 'rfirmware' 'Check matching OpenWrt release metadata or open vendor firmware controls' 'Comprobar versiones OpenWrt compatibles o abrir controles oficiales' 'Router' { if(Confirm-Nexus 'Check owned OpenWrt router? / Comprobar router OpenWrt propio?'){Show-NexusRouterFirmware}else{Show-NexusRouterTask 'firmware'} }
 Add-Command 'rrestart' 'Offer authenticated OpenWrt reboot or manual vendor controls' 'Ofrecer reinicio autenticado OpenWrt o controles manuales' 'Router' { if(Confirm-Nexus 'Use OpenWrt SSH on your own router? / Usar SSH OpenWrt en tu router propio?'){Show-NexusOpenWrt 'reboot'}else{Show-NexusRouterTask 'restart'} }
 Add-Command 'health' 'Combine resource and recent event diagnostics' 'Combinar diagnostico de recursos y eventos recientes' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'deephealth' 'Combine resource, storage and event diagnostics' 'Combinar diagnostico de recursos, almacenamiento y eventos' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
@@ -1188,6 +1188,8 @@ function Show-NexusPanel {
     $canvas=New-Object Windows.Forms.Panel
     $canvas.Dock='Fill'
     $form.Controls.Add($canvas)
+    $panelVersion=$script:version
+    $panelCount=$script:catalog.Count
     $ctx=[pscustomobject]@{Data=$null;Job=$null;Next=[datetime]::MinValue;Tick=0;Rows=@();History=(New-Object 'System.Collections.Generic.List[double]')}
     $rand=New-Object Random
     $green=[Drawing.Color]::FromArgb(15,240,92)
@@ -1220,7 +1222,7 @@ function Show-NexusPanel {
         $g.DrawString((Get-Date -Format 'HH:mm:ss'),$small,$text,($w-104),14)
         $ts=$g.MeasureString($title,$big)
         $g.DrawString($title,$big,$fg,[single](($w-$ts.Width)/2),48)
-        $sub='MATRIX OS // '+$script:version+' // '+$script:catalog.Count+' COMMANDS'
+        $sub='MATRIX OS // '+$panelVersion+' // '+$panelCount+' COMMANDS'
         $sz=$g.MeasureString($sub,$medium)
         $g.DrawString($sub,$medium,$text,[single](($w-$sz.Width)/2),124)
         $cw=[int](($w-54)/2);$ch=93
@@ -1610,7 +1612,7 @@ function Get-NexusOwnedOpenWrt {
     try{$board=($identity -join "`n")|ConvertFrom-Json}catch{Paint 'Router identity not recognized / Identidad no reconocida' Yellow;return}
     if($board.release.distribution -ne 'OpenWrt'){Paint 'Only identified OpenWrt supported / Solo OpenWrt identificado' Yellow;return}
     Paint ('Router / Router: '+$board.model+' | '+$board.release.version)
-    [pscustomobject]@{Gateway=$g;Target=$target;Model=$board.model}
+    [pscustomobject]@{Gateway=$g;Target=$target;Model=$board.model;BoardName=$board.board_name;Version=$board.release.version;ReleaseTarget=$board.release.target}
 }
 function Test-NexusWiredGateway($g){
     $routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue|Where-Object NextHop -eq $g)
@@ -1628,7 +1630,7 @@ function Set-NexusOpenWrtChannel($target,$radio,$before,$after){
     if($radio -notmatch '^radio[0-7]$' -or $before -notmatch '^(auto|[0-9]{1,3})$' -or $after -notmatch '^(auto|[0-9]{1,3})$'){throw 'Invalid channel parameters'}
     # Refuse unrelated staged edits; only change a known radio's channel.
     $key='wireless.'+$radio+'.channel'
-    $cmd='test -f /etc/openwrt_release && test -z "$(uci changes wireless)" && test "$(uci -q get '+$key+')" = '+$before+' && uci set '+$key+'='+$after+' && uci commit wireless && wifi reload'
+    $cmd='test -f /etc/openwrt_release && test $(uci changes wireless | wc -l) -eq 0 && test x$(uci -q get '+$key+') = x'+$before+' && uci set '+$key+'='+$after+' && uci commit wireless && wifi reload'
     & ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 $target $cmd | Out-Host
     return ($LASTEXITCODE -eq 0)
 }
@@ -1667,6 +1669,51 @@ function Undo-NexusRouterChannel {
     $ok=Set-NexusOpenWrtChannel $r.Target $record.Radio $record.Changed $record.Previous
     $actual=Get-NexusOpenWrtRadio $r.Target $record.Radio
     if($ok -and $actual.Channel -eq $record.Previous){Remove-Item -LiteralPath (Get-NexusStateFile 'router-channel.json');Paint 'Restored and verified / Restaurado y verificado'}else{Paint 'Restore not verified / Restauracion no verificada' Yellow}
+}
+
+
+function Show-NexusRouterFirmware {
+    $r=Get-NexusOwnedOpenWrt
+    if(!$r){return}
+    if($r.ReleaseTarget -notmatch '^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+$' -or !$r.BoardName){Paint 'Incomplete device identification / Identificacion incompleta' Yellow;return}
+    Paint ('Installed / Instalado: '+$r.Version+' | Board / Placa: '+$r.BoardName)
+    if(!(Confirm-Nexus 'Check public OpenWrt release metadata only? No firmware installation / Consultar metadatos publicos? Sin instalar firmware.')){return}
+    try{
+        $base='https://downloads.openwrt.org/releases/'
+        $listing=Invoke-WebRequest -UseBasicParsing -Uri $base -TimeoutSec 15
+        $versions=@([regex]::Matches([string]$listing.Content,'href=["''](\d+\.\d+\.\d+)/["'']')|ForEach-Object {$_.Groups[1].Value}|Sort-Object -Unique|Sort-Object {[version]$_} -Descending|Select-Object -First 8)
+        if(!$versions.Count){Paint 'No stable release metadata found / Sin metadatos de versiones estables' Yellow;return}
+        foreach($v in $versions){
+            try{
+                $profiles=Invoke-RestMethod -Uri ($base+$v+'/targets/'+$r.ReleaseTarget+'/profiles.json') -TimeoutSec 10
+                $p=@($profiles.profiles.PSObject.Properties|Where-Object {@($_.Value.supported_devices) -contains $r.BoardName})
+                if(!$p.Count){continue}
+                Paint ('Matched published build / Version publicada coincidente: '+$v)
+                if($r.Version -match '^\d+\.\d+\.\d+$' -and [version]$v -gt [version]$r.Version){Paint 'A newer matched stable build exists / Existe compilacion estable coincidente mas reciente' Yellow}else{Paint 'No newer matched build established / No se confirma compilacion coincidente mas reciente'}
+                Paint 'Matching metadata is not an upgrade guarantee; verify hardware revision in official firmware selector / La coincidencia no garantiza actualizacion; verifica revision en selector oficial.'
+                return
+            }catch{}
+        }
+        Paint 'No matching build among queried releases / Sin compilacion coincidente en las versiones consultadas' Yellow
+    }catch{Paint ('Release metadata unavailable / Metadatos no disponibles: '+$_.Exception.Message) Yellow}
+}
+function Save-NexusRouterSettings {
+    $r=Get-NexusOwnedOpenWrt
+    if(!$r){return}
+    if(!(Confirm-Nexus 'Save only non-secret radio settings locally (band and channel)? / Guardar solo ajustes no secretos de radio (banda y canal)?')){return}
+    $list=New-Object 'System.Collections.Generic.List[object]'
+    $output=@(& ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 $r.Target 'test -f /etc/openwrt_release && for r in radio0 radio1 radio2 radio3 radio4 radio5 radio6 radio7; do if uci -q get wireless.$r.band >/dev/null; then echo $r; uci -q get wireless.$r.band; uci -q get wireless.$r.channel; fi; done')
+    if($LASTEXITCODE -ne 0){Paint 'Router query failed / Consulta fallida' Yellow;return}
+    for($i=0;$i+2 -lt $output.Count;$i+=3){
+        if($output[$i] -match '^radio[0-7]$' -and $output[$i+1] -match '^(2g|5g|6g|60g)$' -and $output[$i+2] -match '^(auto|[0-9]{1,3})$'){
+            $list.Add([pscustomobject]@{Radio=$output[$i];Band=$output[$i+1];Channel=$output[$i+2]})
+        }
+    }
+    if(!$list.Count){Paint 'No recognized radio settings / Sin ajustes reconocidos' Yellow;return}
+    $name='router-settings-'+[guid]::NewGuid().ToString()+'.json'
+    Save-NexusState $name ([pscustomobject]@{Model=$r.Model;Version=$r.Version;Captured=(Get-Date);Radios=$list.ToArray()})
+    Paint ('Saved / Guardado: '+(Get-NexusStateFile $name))
+    Paint 'Selective backup only; use the vendor UI for a full private configuration backup / Copia selectiva; usa la interfaz oficial para copia completa privada.'
 }
 
 function Get-RainLine($width) {
