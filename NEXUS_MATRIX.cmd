@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.1'
+$script:version='4.6.2'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -153,13 +153,13 @@ Add-Command 'globalstatus' 'Check actual hosted community service status' 'Compr
 Add-Command 'globalvideos' 'Open shared moderated video feed' 'Abrir catalogo compartido de videos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=video' }
 Add-Command 'globalbooks' 'Open shared moderated book catalog' 'Abrir biblioteca compartida moderada' 'Universe' { Open-NexusCommunity '/feed?kind=book' }
 Add-Command 'globalshorts' 'Open shared moderated short-text feed' 'Abrir textos cortos compartidos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=short' }
-Add-Command 'globalpost' 'Open authenticated submission page' 'Abrir pagina autenticada de envio' 'Universe' { Open-NexusCommunity '/write' }
+Add-Command 'globalpost' 'Create worldwide submission inside Nexus' 'Crear publicacion mundial dentro de Nexus' 'Universe' { Show-NexusUploadCenter }
 Add-Command 'globallogin' 'Open account sign-in page' 'Abrir pagina de inicio de sesion' 'Universe' { Open-NexusCommunity '/login' }
-Add-Command 'globalsignup' 'Register worldwide account using email confirmation' 'Registrar cuenta mundial con confirmacion de correo' 'Universe' { Register-NexusCloud }
+Add-Command 'globalsignup' 'Register invited worldwide account without email' 'Registrar cuenta mundial por invitacion sin correo' 'Universe' { Register-NexusCloud }
 Add-Command 'globalai' 'Open integrated local AI instead of a browser' 'Abrir IA local integrada sin navegador' 'Universe' { Show-NexusAI }
 Add-Command 'globalprivacy' 'Open account privacy and recommendations' 'Abrir privacidad y recomendaciones de cuenta' 'Universe' { Open-NexusCommunity '/privacy' }
 Add-Command 'globalfavorites' 'Open account-scoped favorites' 'Abrir favoritos asociados a la cuenta' 'Universe' { Open-NexusCommunity '/saved' }
-Add-Command 'globalmoderate' 'Open role-protected moderation queue' 'Abrir cola de moderacion protegida por rol' 'Universe' { Open-NexusCommunity '/moderation' }
+Add-Command 'globalmoderate' 'Review submissions using moderator account' 'Revisar publicaciones con cuenta moderadora' 'Universe' { Show-NexusCloudModeration }
 Add-Command 'globalmine' 'Show worldwide submission status for authenticated account' 'Consultar estado de envios mundiales' 'Universe' { Show-NexusCloudMine }
 Add-Command 'aisetup' 'Choose and download a local model with consent' 'Elegir y descargar modelo local con permiso' 'Universe' { Invoke-NexusAiSetup }
 Add-Command 'aistatus' 'Check local AI and installed model' 'Comprobar IA local y modelo instalado' 'Universe' { Show-NexusAiStatus }
@@ -3502,24 +3502,57 @@ function Get-NexusCloudFeed {
     }catch{Paint 'Feed mundial temporalmente no disponible' Yellow}
 }
 function Get-NexusCloudSession($signup=$false){
-    $email=Read-Host 'Correo de cuenta NEXUS (privado, no se publica)'
-    if($email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$'){throw 'Correo invalido'}
+    $alias=(Read-Host 'Alias de cuenta NEXUS (sin correo)').Trim().ToLowerInvariant()
+    if($alias -notmatch '^[a-z0-9_-]{3,24}$' -or $alias -match '^nexus'){throw 'Alias invalido'}
+    $invite=''
+    if($signup){$invite=(Read-Host 'Invitacion privada NX-...').Trim();if($invite -notmatch '^NX-[a-f0-9]{32}$'){throw 'Invitacion invalida'}}
     $sec=Microsoft.PowerShell.Utility\Read-Host 'Contrasena de cuenta NEXUS' -AsSecureString
     $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
     try{
         $pw=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-        if($signup -and $pw.Length -lt 12){throw 'Usa al menos 12 caracteres'}
-        if($signup){$route='/auth/v1/signup'}else{$route='/auth/v1/token?grant_type=password'}
-        $result=Invoke-NexusCloud $route 'Post' @{email=$email;password=$pw}
+        if($pw.Length -lt 12 -or $pw.Length -gt 128){throw 'Contrasena de 12 a 128 caracteres'}
+        if($signup){
+            $reg=Invoke-NexusCloud '/functions/v1/nexus-register' 'Post' @{invite=$invite;alias=$alias;password=$pw}
+            if($reg.created -ne $true){throw 'Registro no confirmado'}
+        }
+        $result=Invoke-NexusCloud '/auth/v1/token?grant_type=password' 'Post' @{email=($alias+'@nexus.invalid');password=$pw}
+        if(!$result.access_token -or !$result.user.id){throw 'Autenticacion no confirmada'}
         return $result
     }finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$sec.Dispose();$pw=$null}
 }
 function Register-NexusCloud {
     try{
-        if(!(Confirm-Nexus 'Crear cuenta en NEXUS Universe. El correo se guarda en Supabase y no aparece en el feed. Solo contenido propio o autorizado.')){return}
-        $null=Get-NexusCloudSession $true
-        Paint 'Registro solicitado. Revisa tu correo y confirma la cuenta antes de publicar.'
-    }catch{Paint ('Registro no completado: '+$_.Exception.Message) Yellow}
+        if(!(Confirm-Nexus 'Crear cuenta privada con invitacion? Guarda tu contrasena: no hay recuperacion por correo.')){return}
+        $session=Get-NexusCloudSession $true
+        Paint 'CUENTA CREADA Y AUTENTICADA EN EL SERVIDOR' Green
+        try{$null=Invoke-NexusCloud '/auth/v1/logout' 'Post' $null $session.access_token}catch{}
+    }catch{if($script:homeRequested){throw};Paint ('Registro no completado: '+$_.Exception.Message) Yellow}
+}
+function Show-NexusCloudModeration {
+    $session=$null
+    try{
+        $session=Get-NexusCloudSession
+        if($session.user.app_metadata.nexus_moderator -ne $true){Paint 'Se requiere cuenta moderadora.' Yellow;return}
+        $rows=@(Invoke-NexusCloud '/rest/v1/nexus_posts?status=eq.pending&select=id,alias,title,body,kind,media_path,media_bytes&order=created_at.asc&limit=50' 'Get' $null $session.access_token)
+        foreach($p in $rows){
+            Paint ($p.id+' | '+$p.alias+' | '+$p.kind+' | '+$p.title)
+            Write-Host (Convert-NexusPlain $p.body)
+            if($p.media_path){Paint 'Archivo pendiente: revisalo en el panel privado de Supabase antes de aprobar.' Yellow}
+        }
+        if(!$rows.Count){Paint 'No hay publicaciones pendientes';return}
+        $id=Read-Host 'ID UUID a revisar (Enter cancela)'
+        $p=$rows|Where-Object id -eq $id|Select-Object -First 1
+        if(!$p){return}
+        $decision=Read-Host 'A = aprobar tras revisar todo | R = rechazar | Enter cancelar'
+        if($decision -notin @('a','r')){return}
+        $status=if($decision -eq 'a'){'approved'}else{'rejected'}
+        if(!(Confirm-Nexus ('Confirmar '+$status+'? Revisa contenido, privacidad y derechos primero.'))){return}
+        $null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$id+'&status=eq.pending') 'Patch' @{status=$status} $session.access_token
+        $check=@(Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$id+'&select=id,status') 'Get' $null $session.access_token)
+        if($check.Count -ne 1 -or $check[0].status -ne $status){throw 'Cambio no confirmado'}
+        Paint ('ESTADO CONFIRMADO: '+$status) Green
+    }catch{if($script:homeRequested){throw};Paint ('Moderacion no completada: '+$_.Exception.Message) Yellow}
+    finally{if($session.access_token){try{$null=Invoke-NexusCloud '/auth/v1/logout' 'Post' $null $session.access_token}catch{}}}
 }
 function Send-NexusCloudPublication($id){
     if(!$id){$id=Read-Host 'ID de borrador B... o archivo M...'}
@@ -3529,16 +3562,14 @@ function Send-NexusCloudPublication($id){
     if(!$p){Paint 'Borrador no encontrado' Yellow;return}
     if($file -and $p.Bytes -gt 25000000){Paint 'Limite ONLINE gratuito: 25 MB. El original de hasta 5 GB sigue en tu equipo.' Yellow;return}
     if(!(Confirm-Nexus 'Enviar a revision mundial? Solo contenido propio/autorizado, sin datos personales ni material inapropiado.')){return}
-    $alias=Read-Host 'Alias publico (3-24 letras, numeros, guion)'
-    if($alias -notmatch '^[A-Za-z0-9_-]{3,24}$' -or $alias -match '^nexus'){Paint 'Alias no permitido' Yellow;return}
     $session=$null;$pid='';$created=$false
     try{
         Paint '1. Iniciar sesion con una cuenta Nexus existente'
-        Paint '2. Crear cuenta gratuita y verificar correo'
+        Paint '2. Crear cuenta con invitacion y continuar publicando'
         $choice=Read-Host 'Opcion (Enter = 1)'
-        if($choice -eq '2'){Register-NexusCloud;Paint ('Cuando verifiques el correo, ejecuta publish '+$id);return}
-        if($choice -and $choice -ne '1'){return}
-        $session=Get-NexusCloudSession
+        if($choice -and $choice -notin @('1','2')){return}
+        $session=Get-NexusCloudSession ($choice -eq '2')
+        $alias=([string]$session.user.email).Split('@')[0]
         if(!$session.access_token -or !$session.user.id){throw 'Cuenta no autenticada'}
         $pid=[guid]::NewGuid().ToString()
         $row=@{id=$pid;alias=$alias;title=$p.Title;body=[string]$p.Body;kind=$p.Kind;genre=$p.Genre;original=$true}
@@ -3553,13 +3584,15 @@ function Send-NexusCloudPublication($id){
             $h=@{apikey=$script:cloudKey;Authorization=('Bearer '+$session.access_token);'x-upsert'='false'}
             $null=Invoke-RestMethod -Uri ($script:cloudUrl+'/storage/v1/object/nexus-media/'+$row.media_path) -Headers $h -Method Post -ContentType $mime -InFile $file -TimeoutSec 180 -MaximumRedirection 0 -ErrorAction Stop
         }
-        Paint ('ENVIADO A REVISION MUNDIAL: G'+([guid]$pid).ToString('N'))
+        $confirmed=@(Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$pid+'&select=id,status,title') 'Get' $null $session.access_token)
+        if($confirmed.Count -ne 1 -or $confirmed[0].id -ne $pid -or $confirmed[0].status -ne 'pending'){throw 'Servidor no confirma el registro'}
+        Paint ('RECIBIDO EN INTERNET - PENDIENTE DE REVISION: G'+([guid]$pid).ToString('N')) Green
         Paint 'Sera visible para otros usuarios despues de la aprobacion.'
     }catch{
         if($created -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$pid) 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
         $http='';try{$http=[int]$_.Exception.Response.StatusCode}catch{}
         Paint ('Envio no confirmado. Borrador conservado: '+$id+' | HTTP '+$http) Yellow
-        if($http -in @(400,401,403)){Paint 'Comprueba que la cuenta existe, el correo esta verificado y los datos son correctos.' Yellow}
+        if($http -in @(400,401,403)){Paint 'Comprueba alias, contrasena e invitacion. No necesitas correo.' Yellow}
         elseif($http -eq 429){Paint 'Limite de solicitudes alcanzado. Reintenta mas tarde.' Yellow}
         else{Paint 'Comprueba la conexion y vuelve a ejecutar publish con el ID anterior.' Yellow}
     }finally{if($session.access_token){try{$null=Invoke-NexusCloud '/auth/v1/logout' 'Post' $null $session.access_token}catch{}}}
