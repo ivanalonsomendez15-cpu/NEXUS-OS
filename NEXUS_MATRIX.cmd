@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.4.2'
+$script:version='4.5'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -145,7 +145,7 @@ Add-Command 'reportpost' 'Save a report locally without sending to a server' 'Gu
 Add-Command 'refreshfeed' 'Refresh shared catalog from GitHub' 'Actualizar catalogo compartido desde GitHub' 'Universe' { Show-NexusUniverseFeed 'all' -Refresh }
 Add-Command 'video' 'Open an explicitly selected local video in Windows' 'Abrir video local seleccionado en Windows' 'Universe' { Show-NexusLocalVideo }
 Add-Command 'exitfeed' 'Clear current feed navigation state' 'Limpiar estado de navegacion del catalogo' 'Universe' { $script:universeQueue=@();$script:universeIndex=0;Paint 'Feed closed / Catalogo cerrado' }
-Add-Command 'upload' 'Import original local TXT as a private draft without upload' 'Importar TXT original como borrador privado sin subirlo' 'Universe' { Import-NexusLocalText }
+Add-Command 'upload' 'Create private text PDF TXT or MP4 up to 5 GB from native media studio' 'Crear texto PDF TXT o MP4 hasta 5 GB en biblioteca privada' 'Universe' { Show-NexusUploadCenter }
 Add-Command 'bookedit' 'Open native graphical editor for a private book' 'Abrir editor grafico nativo para libro privado' 'Universe' { Edit-NexusLocalBook $argText }
 Add-Command 'global' 'Open configured hosted community' 'Abrir comunidad alojada configurada' 'Universe' { Open-NexusCommunity }
 Add-Command 'globalsetup' 'Configure and validate trusted hosted HTTPS origin' 'Configurar y validar origen HTTPS alojado de confianza' 'Universe' { Set-NexusCommunityUrl }
@@ -183,6 +183,9 @@ Add-Command 'aistudio' 'Open native streaming local AI chat with cancellation' '
 Add-Command 'studio' 'Open integrated private book studio' 'Abrir estudio integrado de libros privados' 'Universe' { Show-NexusDesktop 'books' }
 Add-Command 'discover' 'Open integrated editorial reading feed' 'Abrir catalogo editorial integrado' 'Universe' { Show-NexusDesktop 'feed' }
 Add-Command 'workspace' 'Open local private notes workspace' 'Abrir espacio de notas privadas locales' 'Core' { Show-NexusDesktop 'notes' }
+Add-Command 'medialibrary' 'List private local PDF and MP4 assets' 'Listar archivos PDF y MP4 privados locales' 'Universe' { Show-NexusMediaLibrary }
+Add-Command 'mediaopen' 'Open selected private media in Windows reader or player' 'Abrir archivo privado en lector o reproductor Windows' 'Universe' { Open-NexusMedia $argText }
+Add-Command 'mediacheck' 'Verify stored private file SHA256 integrity' 'Verificar integridad SHA256 de archivo privado' 'Universe' { Test-NexusMediaIntegrity $argText }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1594,7 +1597,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=659
+    $expected=662
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1604,6 +1607,7 @@ function Invoke-NexusSelfTest {
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        MediaLimits=((Get-NexusAssetLimit '.mp4') -eq [long]5000000000 -and (Get-NexusAssetLimit '.pdf') -eq [long]100000000 -and (Get-NexusAssetLimit '.exe') -eq 0)
         HomeSignal=(Test-NexusHomeRequest ([System.OperationCanceledException]::new('NEXUS_RETURN_HOME')))
         AiInput=((Get-NexusAiInputAction 'Hola') -eq 'message' -and (Get-NexusAiInputAction '') -eq 'empty' -and (Get-NexusAiInputAction '/setup') -eq 'setup' -and (Get-NexusAiInputAction '/exit') -eq 'exit')
         LikesRank=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@();Likes=@('A')})))[0].Id -eq 'A')
@@ -1855,10 +1859,11 @@ function Show-NexusCatalogTable($items){
     $items|Select-Object Id,Date,Kind,Genre,Title|Format-Table -Wrap|Out-Host
 }
 function Show-NexusUniverseFeed($mode='all',[switch]$Refresh){
-    $all=@(Get-NexusGlobalCatalog -Refresh:$Refresh)
+    if($Refresh){[void](Get-NexusGlobalCatalog -Refresh)}
+    $all=@(Get-NexusMediaFeed)
     if(!$all.Count){return}
     $script:universeMode=$mode
-    if($mode -eq 'short'){$all=@($all|Where-Object Kind -eq 'short')}
+    if($mode -eq 'short'){$all=@($all|Where-Object {$_.Kind -in @('short','video')})}
     $script:universeQueue=@(Get-NexusRankedFeed $all (Get-NexusUniversePrefs))
     $script:universeIndex=0
     Show-NexusUniverseCurrent
@@ -1874,7 +1879,9 @@ function Show-NexusUniverseCurrent {
     if($p.Kind -eq 'book' -and $body.Length -gt 450){$body=$body.Substring(0,450)+'...'}
     Write-Host (Convert-NexusPlain $body)
     Paint ('Liked / Me gusta: '+($p.Id -in $pref.Likes)+' | Saved / Guardado: '+($p.Id -in $pref.Saved)) Gray
-    Paint 'next | prev | like | save | read | reportpost | exitfeed' Gray
+    if($p.Status -eq 'local-only'){Paint 'PRIVADO / LOCAL ONLY - no publicado globalmente' Yellow}
+    if($p.Kind -in @('pdf','video')){Paint ('Abrir archivo / Open: mediaopen '+$p.Id)}
+    Paint 'next | prev | like | save | read | upload | reportpost | exitfeed' Gray
 }
 function Move-NexusUniverse($delta){
     if(!$script:universeQueue.Count){Paint 'Run feed first / Ejecuta feed primero';return}
@@ -1925,7 +1932,7 @@ function Show-NexusShorts {
     try{[void]$form.ShowDialog();$script:universeIndex=$ctx.Index}finally{$form.Dispose()}
 }
 function Find-NexusUniverse($query){
-    $items=@(Get-NexusGlobalCatalog)
+    $items=@(Get-NexusMediaFeed)
     if(!$query){$query=Read-Host 'ID, date, title, author or genre / ID, fecha, titulo, autor o genero'}
     $q=([string]$query).Trim()
     if(!$q){return}
@@ -2010,6 +2017,8 @@ function Get-NexusReaderPages($body,$size=1200){
     if($rest.Length){$rest}
 }
 function Show-NexusReader($id){
+    if(!$id -and $script:universeQueue.Count){$id=$script:universeQueue[$script:universeIndex].Id}
+    if($id -match '^M[a-f0-9]{32}$'){Open-NexusMedia $id;return}
     $b=Get-NexusBookItem $id
     if(!$b){Paint 'Item not found / No encontrado' Yellow;return}
     $pages=@(Get-NexusReaderPages $b.Body)
@@ -2958,26 +2967,29 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
     if(!$Test){& $reloadBooks}
     # SHARED EDITORIAL FEED (explicitly read-only, cached from GitHub)
     $feed=& $makeLayout 'feed' @(48,54,48,-1,56,35)
-    $fh=& $makeLabel 'DISCOVER  /  CATALOGO COMPARTIDO';$fh.Font=$headline;$fh.ForeColor=$lime;$feed.Controls.Add($fh,0,0)
+    $fh=& $makeLabel 'DISCOVER  /  EDITORIAL + PRIVADO';$fh.Font=$headline;$fh.ForeColor=$lime;$feed.Controls.Add($fh,0,0)
     $feedBar=& $makeBar;$feed.Controls.Add($feedBar,0,1)
     $refreshFeed=& $makeButton 'CARGAR CATALOGO' 180;$filterFeed=New-Object Windows.Forms.ComboBox;$filterFeed.Width=180;$filterFeed.DropDownStyle='DropDownList'
-    foreach($item in @('Todo','Shorts','Libros')){[void]$filterFeed.Items.Add($item)};$filterFeed.SelectedIndex=0
+    foreach($item in @('Todo','Shorts','Libros','PDF','Videos')){[void]$filterFeed.Items.Add($item)};$filterFeed.SelectedIndex=0
     $feedBar.Controls.Add($refreshFeed);$feedBar.Controls.Add($filterFeed)
     $feedTitle=& $makeLabel 'No se ha cargado el catalogo.';$feedTitle.ForeColor=$lime;$feedTitle.Font=$headline;$feed.Controls.Add($feedTitle,0,2)
     $feedText=& $makeText $true;$feedText.ReadOnly=$true;$feed.Controls.Add($feedText,0,3)
     $feedNav=& $makeBar;$feed.Controls.Add($feedNav,0,4)
     $prev=& $makeButton 'ANTERIOR' 110;$next=& $makeButton 'SIGUIENTE' 110;$like=& $makeButton 'ME GUSTA' 120;$fav=& $makeButton 'FAVORITO' 120
-    foreach($b in @($prev,$next,$like,$fav)){$feedNav.Controls.Add($b)}
-    $feedStatus=& $makeLabel 'Catalogo editorial global, reacciones locales; no se suben datos.'
+    $uploadBtn=& $makeButton 'SUBIR / CREAR' 145;$openMediaBtn=& $makeButton 'ABRIR ARCHIVO' 145
+    foreach($b in @($prev,$next,$like,$fav,$uploadBtn,$openMediaBtn)){$feedNav.Controls.Add($b)}
+    $uploadBtn.Add_Click({& $choose 'upload'}.GetNewClosure())
+    $feedStatus=& $makeLabel 'Catalogo editorial y biblioteca privada. Publicacion global no disponible.'
     $feed.Controls.Add($feedStatus,0,5)
     $feedState=[pscustomobject]@{All=@();Items=@();Index=0;Prefs=$prefs}
+    $openMediaBtn.Add_Click({if($feedState.Items.Count){$p=$feedState.Items[$feedState.Index];if($p.Id -match '^M[a-f0-9]{32}$'){& $choose ('mediaopen '+$p.Id)}else{& $choose ('read '+$p.Id)}}}.GetNewClosure())
     $renderFeed={
         if(!$feedState.Items.Count){$feedTitle.Text='Sin resultados';$feedText.Clear();$prev.Enabled=$false;$next.Enabled=$false;$like.Enabled=$false;$fav.Enabled=$false;return}
         $p=$feedState.Items[$feedState.Index]
         $feedTitle.Text=$p.Title;$feedText.Text=$p.Body
-        $feedStatus.Text=($p.Id+' / '+$p.Genre+' / '+$p.Date+' / '+($feedState.Index+1)+' de '+$feedState.Items.Count)
+        $feedStatus.Text=($p.Id+' / '+$p.Genre+' / '+$p.Date+' / '+($feedState.Index+1)+' de '+$feedState.Items.Count+$(if($p.Status -eq 'local-only'){' / PRIVADO'}else{' / EDITORIAL'}))
         $prev.Enabled=$feedState.Index -gt 0;$next.Enabled=$feedState.Index -lt $feedState.Items.Count-1
-        $like.Enabled=$true;$fav.Enabled=$true
+        $like.Enabled=($p.Id -match '^N\d{4,8}$');$fav.Enabled=$like.Enabled
         $like.Text=if($p.Id -in @($feedState.Prefs.Likes)){'QUITAR LIKE'}else{'ME GUSTA'}
         $fav.Text=if($p.Id -in @($feedState.Prefs.Saved)){'QUITAR FAVORITO'}else{'FAVORITO'}
     }.GetNewClosure()
@@ -2985,9 +2997,11 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         $subset=@($feedState.All)
         if($filterFeed.SelectedIndex -eq 1){$subset=@($subset|Where-Object Kind -eq 'short')}
         if($filterFeed.SelectedIndex -eq 2){$subset=@($subset|Where-Object Kind -eq 'book')}
+        if($filterFeed.SelectedIndex -eq 3){$subset=@($subset|Where-Object Kind -eq 'pdf')}
+        if($filterFeed.SelectedIndex -eq 4){$subset=@($subset|Where-Object Kind -eq 'video')}
         $feedState.Items=$subset;$feedState.Index=0;& $renderFeed
     }.GetNewClosure()
-    $getCatalog=(Get-Command Get-NexusGlobalCatalog -CommandType Function).ScriptBlock
+    $getCatalog=(Get-Command Get-NexusMediaFeed -CommandType Function).ScriptBlock
     $rank=(Get-Command Get-NexusRankedFeed -CommandType Function).ScriptBlock
     $savePrefs=(Get-Command Save-NexusUniversePrefs -CommandType Function).ScriptBlock
     $refreshFeed.Add_Click({
@@ -3108,6 +3122,200 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue}
         $timer.Dispose();$f.Dispose();$font.Dispose();$headline.Dispose();$mono.Dispose()
     }
+}
+
+
+function Get-NexusAssetLimit($ext){
+    switch(([string]$ext).ToLowerInvariant()){
+        '.mp4'{return [long]5000000000}
+        '.pdf'{return [long]100000000}
+        '.txt'{return [long]800000}
+        default{return [long]0}
+    }
+}
+function Get-NexusMediaRoot {
+    $root=Join-Path (Get-NexusUniverseDir) 'Media'
+    [void](New-Item -ItemType Directory -Path $root -Force)
+    if((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid media directory'}
+    return $root
+}
+function Test-NexusMediaHeader($path,$ext){
+    $fs=[IO.File]::OpenRead($path)
+    try{
+        $b=New-Object byte[] 16;$n=$fs.Read($b,0,$b.Length)
+        if($ext -eq '.pdf'){return ($n -ge 5 -and [Text.Encoding]::ASCII.GetString($b,0,5) -eq '%PDF-')}
+        if($ext -eq '.mp4'){return ($n -ge 12 -and [Text.Encoding]::ASCII.GetString($b,4,4) -eq 'ftyp')}
+        return ($ext -eq '.txt' -and $n -gt 0)
+    }finally{$fs.Dispose()}
+}
+function Copy-NexusMedia($source,$dest,[long]$length,[scriptblock]$progress){
+    $inFile=$null;$outFile=$null;$sha=[Security.Cryptography.SHA256]::Create()
+    try{
+        $inFile=[IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        if($inFile.Length -ne $length){throw 'Archivo modificado'}
+        $outFile=[IO.File]::Open($dest,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $buf=New-Object byte[] (4MB);$total=[long]0
+        while(($n=$inFile.Read($buf,0,$buf.Length)) -gt 0){
+            $total+=$n;if($total -gt $length){throw 'Archivo modificado durante la copia'}
+            $outFile.Write($buf,0,$n);[void]$sha.TransformBlock($buf,0,$n,$buf,0)
+            if($progress){& $progress $total $length}
+        }
+        if($total -ne $length){throw 'Copia incompleta'}
+        [void]$sha.TransformFinalBlock([byte[]]@(),0,0)
+        $outFile.Flush()
+        return ([BitConverter]::ToString($sha.Hash).Replace('-','').ToLowerInvariant())
+    }finally{
+        if($inFile){$inFile.Dispose()};if($outFile){$outFile.Dispose()};$sha.Dispose()
+    }
+}
+function Get-NexusMediaItems {
+    $root=Get-NexusMediaRoot
+    foreach($f in @(Get-ChildItem -LiteralPath $root -File -Filter 'M*.json' -ErrorAction SilentlyContinue)){
+        if($f.Name -notmatch '^M[a-f0-9]{32}\.json$' -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+        try{
+            $p=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8|ConvertFrom-Json
+            if($p.Id -ne $f.BaseName -or $p.Extension -notin @('.pdf','.mp4') -or !$p.Title){continue}
+            $file=Join-Path $root ($p.Id+$p.Extension)
+            if(!(Test-Path -LiteralPath $file -PathType Leaf)){continue}
+            $i=Get-Item -LiteralPath $file
+            if(($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $i.Length -ne [long]$p.Bytes){continue}
+            [pscustomobject]@{Id=$p.Id;Title=$p.Title;Genre=$p.Genre;Kind=$(if($p.Extension -eq '.mp4'){'video'}else{'pdf'});Date=$p.Date;Body=$p.Body;Author='Biblioteca privada de este equipo';Extension=$p.Extension;Bytes=[long]$p.Bytes;SHA256=$p.SHA256;Path=$file;Status='local-only'}
+        }catch{}
+    }
+}
+function Import-NexusMedia($file,$title,$genre,$body,$kind,[scriptblock]$progress){
+    if(!$title.Trim() -or $title.Length -gt 100){throw 'Introduce un titulo de 1 a 100 caracteres'}
+    if($genre -notin $script:universeGenres){$genre='Otros'}
+    if($file){
+        $i=Get-Item -LiteralPath $file -ErrorAction Stop
+        if($i.PSIsContainer -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $i.FullName.StartsWith('\\')){throw 'Selecciona un archivo local normal'}
+        $ext=$i.Extension.ToLowerInvariant();$limit=Get-NexusAssetLimit $ext
+        if(!$limit -or $i.Length -lt 1 -or $i.Length -gt $limit){throw 'Formato o tamano no permitido'}
+        if(!(Test-NexusMediaHeader $i.FullName $ext)){throw 'Cabecera incompatible'}
+        if($ext -eq '.txt'){$body=[IO.File]::ReadAllText($i.FullName,[Text.UTF8Encoding]::new($false,$true))}
+        else{
+            if($body.Length -gt 1500){throw 'Descripcion: maximo 1500 caracteres'}
+            $root=Get-NexusMediaRoot;$drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))
+            if($drive.AvailableFreeSpace -lt ($i.Length+100MB)){throw 'Espacio insuficiente para conservar la copia'}
+            $id='M'+[guid]::NewGuid().ToString('N');$tmp=Join-Path $root ($id+'.part');$dest=Join-Path $root ($id+$ext);$meta=Join-Path $root ($id+'.json')
+            try{
+                $hash=Copy-NexusMedia $i.FullName $tmp $i.Length $progress
+                [IO.File]::Move($tmp,$dest)
+                $p=[pscustomobject]@{Id=$id;Title=$title;Genre=$genre;Extension=$ext;Body=$body;Date=(Get-Date -Format yyyy-MM-dd);Bytes=[long]$i.Length;SHA256=$hash;Status='local-only'}
+                $p|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $meta -Encoding UTF8
+                return $p
+            }catch{
+                foreach($p in @($tmp,$dest,$meta)){if(Test-Path -LiteralPath $p -PathType Leaf){Remove-Item -LiteralPath $p -ErrorAction SilentlyContinue}}
+                throw
+            }
+        }
+    }
+    if($kind -notin @('short','book')){$kind='book'}
+    if(!$body.Trim() -or $body.Length -gt 200000 -or ($kind -eq 'short' -and $body.Length -gt 1500)){throw 'Texto vacio o demasiado largo (short 1500; libro 200000)'}
+    $p=[pscustomobject]@{Id=('B'+[guid]::NewGuid().ToString('N'));Title=$title;Genre=$genre;Kind=$kind;Body=$body;Date=(Get-Date -Format yyyy-MM-dd);Author='Private local draft';Status='local'}
+    Save-NexusBook $p
+    return $p
+}
+function Get-NexusMediaFeed {
+    $all=@(Get-NexusGlobalCatalog)
+    $all+=@(Get-NexusMediaItems)
+    $all+=@(Get-NexusLocalBooks|ForEach-Object {[pscustomobject]@{Id=$_.Id;Title=$_.Title;Kind=$_.Kind;Genre=$_.Genre;Date=$_.Date;Body=$_.Body;Author='Biblioteca privada de este equipo';Status='local-only'}})
+    return $all
+}
+function Show-NexusUploadCenter {
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $f=New-Object Windows.Forms.Form
+    $f.Text='NEXUS // CREATE & UPLOAD';$f.ClientSize=New-Object Drawing.Size(720,580);$f.MinimumSize=New-Object Drawing.Size(620,520);$f.StartPosition='CenterScreen'
+    $f.BackColor=[Drawing.Color]::FromArgb(5,20,12);$f.ForeColor=[Drawing.Color]::PaleGreen;$f.Font=New-Object Drawing.Font('Segoe UI',11)
+    $root=New-Object Windows.Forms.TableLayoutPanel;$root.Dock='Fill';$root.ColumnCount=1;$root.RowCount=10;$root.Padding=New-Object Windows.Forms.Padding(16)
+    [void]$root.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Percent,100))
+    foreach($h in @(45,32,44,28,38,28,38,-1,50,45)){
+        if($h -lt 0){[void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Percent,100))}
+        else{[void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Absolute,$h))}
+    }
+    $f.Controls.Add($root)
+    $lab=New-Object Windows.Forms.Label;$lab.Dock='Fill';$lab.Text='CREAR PUBLICACION / MEDIA STUDIO';$lab.Font=New-Object Drawing.Font('Segoe UI',18,[Drawing.FontStyle]::Bold);$root.Controls.Add($lab,0,0)
+    $notice=New-Object Windows.Forms.Label;$notice.Dock='Fill';$notice.Text='Biblioteca privada: el servidor gratuito sigue en solo lectura.';$root.Controls.Add($notice,0,1)
+    $choose=New-Object Windows.Forms.Button;$choose.Dock='Fill';$choose.Text='SELECCIONAR ARCHIVO (.txt, .pdf, .mp4)';$root.Controls.Add($choose,0,2)
+    $fileInfo=New-Object Windows.Forms.Label;$fileInfo.Dock='Fill';$fileInfo.Text='Sin archivo: escribe texto directamente.';$fileInfo.AutoEllipsis=$true;$root.Controls.Add($fileInfo,0,3)
+    $title=New-Object Windows.Forms.TextBox;$title.Dock='Fill';$title.MaxLength=100;$root.Controls.Add($title,0,4)
+    $label=New-Object Windows.Forms.Label;$label.Dock='Fill';$label.Text='Titulo arriba / Genero y tipo de texto abajo';$root.Controls.Add($label,0,5)
+    $options=New-Object Windows.Forms.FlowLayoutPanel;$options.Dock='Fill';$options.WrapContents=$false;$root.Controls.Add($options,0,6)
+    $genre=New-Object Windows.Forms.ComboBox;$genre.Width=190;$genre.DropDownStyle='DropDownList'
+    foreach($g in $script:universeGenres){[void]$genre.Items.Add($g)};$genre.SelectedIndex=0;$options.Controls.Add($genre)
+    $kind=New-Object Windows.Forms.ComboBox;$kind.Width=160;$kind.DropDownStyle='DropDownList'
+    foreach($k in @('Short / texto','Libro / texto largo')){[void]$kind.Items.Add($k)};$kind.SelectedIndex=0;$options.Controls.Add($kind)
+    $body=New-Object Windows.Forms.TextBox;$body.Dock='Fill';$body.Multiline=$true;$body.ScrollBars='Vertical';$body.MaxLength=200000;$root.Controls.Add($body,0,7)
+    $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.Dock='Fill';$root.Controls.Add($actions,0,8)
+    $save=New-Object Windows.Forms.Button;$save.Width=190;$save.Height=40;$save.Text='GUARDAR EN MI FEED';$actions.Controls.Add($save)
+    $clear=New-Object Windows.Forms.Button;$clear.Width=140;$clear.Height=40;$clear.Text='QUITAR ARCHIVO';$actions.Controls.Add($clear)
+    $back=New-Object Windows.Forms.Button;$back.Width=140;$back.Height=40;$back.Text='INICIO (F12)';$actions.Controls.Add($back)
+    $status=New-Object Windows.Forms.Label;$status.Dock='Fill';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB';$root.Controls.Add($status,0,9)
+    foreach($t in @($title,$body)){$t.BackColor=[Drawing.Color]::FromArgb(10,32,18);$t.ForeColor=[Drawing.Color]::White}
+    $ctx=[pscustomobject]@{File='';Busy=$false;Cancel=$false}
+    $importFn=(Get-Command Import-NexusMedia -CommandType Function).ScriptBlock
+    $limitFn=(Get-Command Get-NexusAssetLimit -CommandType Function).ScriptBlock
+    $choose.Add_Click({
+        $dialog=New-Object Windows.Forms.OpenFileDialog
+        $dialog.Filter='Contenido compatible|*.txt;*.pdf;*.mp4|Texto TXT|*.txt|Documento PDF|*.pdf|Video MP4|*.mp4'
+        $dialog.CheckFileExists=$true;$dialog.Multiselect=$false
+        try{
+            if($dialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK){return}
+            $i=Get-Item -LiteralPath $dialog.FileName
+            $limit=& $limitFn $i.Extension
+            if(!$limit -or $i.Length -lt 1 -or $i.Length -gt $limit){$status.Text='Archivo fuera del limite permitido.';return}
+            $ctx.File=$i.FullName;$fileInfo.Text=$i.Name+' / '+[math]::Round($i.Length/1000000,2)+' MB'
+            if(!$title.Text.Trim()){$title.Text=$i.BaseName.Substring(0,[math]::Min(100,$i.BaseName.Length))}
+            if($i.Extension -eq '.txt'){$kind.SelectedIndex=1}
+            $status.Text='Escribe una descripcion para PDF/MP4 y guarda una copia privada.'
+        }catch{$status.Text='No se pudo seleccionar el archivo.'}finally{$dialog.Dispose()}
+    }.GetNewClosure())
+    $clear.Add_Click({$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB'}.GetNewClosure())
+    $back.Add_Click({if($ctx.Busy){$ctx.Cancel=$true}else{$f.Close()}}.GetNewClosure())
+    $save.Add_Click({
+        if($ctx.Busy){return}
+        if(!$title.Text.Trim()){$status.Text='Escribe un titulo.';return}
+        if([Windows.Forms.MessageBox]::Show('Guardar contenido propio o autorizado solo en este equipo? No se publicara en Internet.','NEXUS','YesNo') -ne 'Yes'){return}
+        $ctx.Busy=$true;$ctx.Cancel=$false;$save.Enabled=$false;$choose.Enabled=$false;$clear.Enabled=$false;$back.Text='CANCELAR COPIA'
+        try{
+            $progress={
+                param($done,$total)
+                if($ctx.Cancel){throw 'Copia cancelada'}
+                $status.Text=('Copiando y calculando SHA-256: '+[math]::Round(100*$done/$total,1)+'%')
+                [Windows.Forms.Application]::DoEvents()
+                if($ctx.Cancel){throw 'Copia cancelada'}
+            }.GetNewClosure()
+            $k=if($kind.SelectedIndex -eq 0){'short'}else{'book'}
+            $p=& $importFn $ctx.File $title.Text.Trim() ([string]$genre.SelectedItem) $body.Text $k $progress
+            $status.Text='GUARDADO LOCALMENTE: '+$p.Id+' (no publicado globalmente)'
+            $body.Clear();$title.Clear();$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.'
+        }catch{$status.Text='No guardado: '+$_.Exception.Message}finally{
+            $ctx.Busy=$false;$save.Enabled=$true;$choose.Enabled=$true;$clear.Enabled=$true;$back.Text='INICIO (F12)'
+        }
+    }.GetNewClosure())
+    $f.KeyPreview=$true;$f.Add_KeyDown({param($sender,$event)if($event.KeyCode -eq [Windows.Forms.Keys]::F12){$event.Handled=$true;if($ctx.Busy){$ctx.Cancel=$true}else{$f.Close()}}}.GetNewClosure())
+    $f.Add_FormClosing({param($sender,$event)if($ctx.Busy){$ctx.Cancel=$true;$event.Cancel=$true}}.GetNewClosure())
+    try{[void]$f.ShowDialog()}finally{$f.Dispose()}
+}
+function Open-NexusMedia($id){
+    if(!$id){$id=Read-Host 'ID M... del archivo privado'}
+    $p=Get-NexusMediaItems|Where-Object Id -eq $id|Select-Object -First 1
+    if(!$p){Paint 'Archivo no encontrado' Yellow;return}
+    if(Confirm-Nexus 'Abrir archivo privado en lector o reproductor Windows? / Open local file?'){Start-Process -FilePath $p.Path}
+}
+function Show-NexusMediaLibrary {
+    $rows=@(Get-NexusMediaItems)
+    if(!$rows.Count){Paint 'No hay archivos privados. Ejecuta upload.';return}
+    $rows|Select-Object Id,Kind,Title,@{n='MB';e={[math]::Round($_.Bytes/1000000,2)}},Status|Format-Table -Wrap
+    Paint 'mediaopen ID | mediacheck ID | upload | feed'
+}
+function Test-NexusMediaIntegrity($id){
+    if(!$id){$id=Read-Host 'ID M... del archivo privado'}
+    $p=Get-NexusMediaItems|Where-Object Id -eq $id|Select-Object -First 1
+    if(!$p){Paint 'Archivo no encontrado' Yellow;return}
+    $h=(Get-FileHash -LiteralPath $p.Path -Algorithm SHA256).Hash
+    if($h -eq $p.SHA256){Paint 'SHA256 OK: copia coincide con el original importado'}
+    else{Paint 'SHA256 MISMATCH: archivo modificado' Yellow}
 }
 
 function Get-RainLine($width) {
@@ -3344,7 +3552,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 659 -or $script:lookup.Count -ne 659){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 662 -or $script:lookup.Count -ne 662){throw 'Catalog integrity error'}
     $script:queuedCommand=''
     $script:homeRequested=$false
     Start-NexusBoot
