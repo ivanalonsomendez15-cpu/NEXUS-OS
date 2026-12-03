@@ -1,0 +1,21 @@
+name: NEXUS Windows smoke test
+on:
+  push:
+    paths:
+      - NEXUS_MATRIX.cmd
+      - .github/workflows/nexus-windows-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell payload
+        shell: cmd
+        run: call NEXUS_MATRIX.cmd --check
+      - name: Run read-only catalog and math tests
+        shell: cmd
+        run: call NEXUS_MATRIX.cmd --selftest
