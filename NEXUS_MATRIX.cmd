@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='3.5'
+$script:version='4.0'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -117,6 +117,34 @@ Add-Command 'rsupport' 'Open interactive remote support with visible consent' 'A
 Add-Command 'cleanlist' 'List recoverable temporary files and their size' 'Listar temporales recuperables y su tamano' 'Repair' { Show-NexusRecovery }
 Add-Command 'cleanpurge' 'Permanently delete only reviewed Nexus recovery files' 'Eliminar definitivamente solo archivos revisados de recuperacion Nexus' 'Repair' { Invoke-NexusPurge }
 Add-Command 'rundo' 'Restore a saved supported OpenWrt channel change' 'Restaurar cambio de canal OpenWrt compatible guardado' 'Router' { Undo-NexusRouterChannel }
+Add-Command 'universe' 'Show Universe modules and actual service status' 'Mostrar modulos Universe y estado real del servicio' 'Universe' { Show-NexusUniverse }
+Add-Command 'ai' 'Chat through configured OpenAI API or offer browser ChatGPT' 'Chatear con API OpenAI configurada u ofrecer ChatGPT web' 'Universe' { Show-NexusAI }
+Add-Command 'aiweb' 'Open ChatGPT web with consent' 'Abrir ChatGPT web con permiso' 'Universe' { Open-NexusAiWeb }
+Add-Command 'aibook' 'Generate and review a chapter using configured AI API' 'Generar y revisar capitulo mediante API IA configurada' 'Universe' { Add-NexusAiBook $argText }
+Add-Command 'social' 'Open shared editorial reading feed' 'Abrir catalogo editorial de lectura compartido' 'Universe' { Show-NexusUniverseFeed 'all' }
+Add-Command 'feed' 'Read shared catalog in chronological or selected genre order' 'Leer catalogo compartido cronologico o por generos elegidos' 'Universe' { Show-NexusUniverseFeed 'all' }
+Add-Command 'shorts' 'Open vertical 9:16 short-text reader' 'Abrir lector vertical 9:16 de textos cortos' 'Universe' { Show-NexusShorts }
+Add-Command 'next' 'Move to next available recommended item' 'Pasar al siguiente contenido recomendado disponible' 'Universe' { Move-NexusUniverse 1 }
+Add-Command 'prev' 'Move to previous item' 'Volver al contenido anterior' 'Universe' { Move-NexusUniverse -1 }
+Add-Command 'search' 'Search shared catalog by ID date title author or genre' 'Buscar catalogo por ID fecha titulo autor o genero' 'Universe' { Find-NexusUniverse $argText }
+Add-Command 'books' 'List shared books and private drafts' 'Listar libros compartidos y borradores privados' 'Universe' { Show-NexusCatalogTable @(Get-NexusGlobalCatalog|Where-Object Kind -eq 'book');Show-NexusCatalogTable @(Get-NexusLocalBooks) }
+Add-Command 'write' 'Write a private long book' 'Escribir un libro largo privado' 'Universe' { New-NexusBook 'book' }
+Add-Command 'chapter' 'Append a chapter to a private book' 'Anadir capitulo a un libro privado' 'Universe' { Add-NexusBookChapter $argText }
+Add-Command 'post' 'Write a private short text draft' 'Escribir borrador de texto corto privado' 'Universe' { New-NexusBook 'short' }
+Add-Command 'read' 'Read local or shared text with page navigation' 'Leer texto local o compartido con paginas' 'Universe' { Show-NexusReader $argText }
+Add-Command 'bookopen' 'Export text and offer Windows Notepad reader' 'Exportar texto y ofrecer lector Bloc de notas' 'Universe' { Export-NexusBook $argText 'txt' }
+Add-Command 'bookpdf' 'Open print-ready local HTML for Windows Print to PDF' 'Abrir HTML local para imprimir a PDF en Windows' 'Universe' { Export-NexusBook $argText 'html' }
+Add-Command 'publish' 'Prepare a private submission file without uploading' 'Preparar solicitud privada sin subirla' 'Universe' { Save-NexusSubmission $argText }
+Add-Command 'like' 'Toggle local like for current publication' 'Alternar me gusta local de publicacion actual' 'Universe' { Set-NexusUniverseReaction 'Likes' }
+Add-Command 'save' 'Toggle local favorite for current publication' 'Alternar favorito local de publicacion actual' 'Universe' { Set-NexusUniverseReaction 'Saved' }
+Add-Command 'saved' 'List locally saved shared publications' 'Listar publicaciones compartidas guardadas localmente' 'Universe' { $p=Get-NexusUniversePrefs;Show-NexusCatalogTable @(Get-NexusGlobalCatalog|Where-Object {$_.Id -in $p.Saved}) }
+Add-Command 'profile' 'Show local preferences and counts without online account' 'Mostrar preferencias y recuentos locales sin cuenta global' 'Universe' { Show-NexusUniverseProfile }
+Add-Command 'privacy' 'Choose genres chronological order or reset local preferences' 'Elegir generos orden cronologico o borrar preferencias' 'Universe' { Show-NexusUniversePrivacy }
+Add-Command 'latest' 'List shared catalog by latest publication date' 'Listar catalogo compartido por fecha reciente' 'Universe' { Show-NexusCatalogTable @(Get-NexusGlobalCatalog|Sort-Object Date -Descending) }
+Add-Command 'reportpost' 'Save a report locally without sending to a server' 'Guardar denuncia local sin enviarla a servidor' 'Universe' { Save-NexusPostReport }
+Add-Command 'refreshfeed' 'Refresh shared catalog from GitHub' 'Actualizar catalogo compartido desde GitHub' 'Universe' { Show-NexusUniverseFeed 'all' -Refresh }
+Add-Command 'video' 'Open an explicitly selected local video in Windows' 'Abrir video local seleccionado en Windows' 'Universe' { Show-NexusLocalVideo }
+Add-Command 'exitfeed' 'Clear current feed navigation state' 'Limpiar estado de navegacion del catalogo' 'Universe' { $script:universeQueue=@();$script:universeIndex=0;Paint 'Feed closed / Catalogo cerrado' }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1528,14 +1556,16 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=593
+    $expected=621
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
         Bilingual=(@($script:catalog|Where-Object {!$_.EN -or !$_.ES}).Count -eq 0)
         FrameMath=((Get-NexusFrameStats @(10,10,10,10)).AverageFPS -eq 100)
         Gauge=((Format-NexusGauge 'CPU' 50 10) -match '#####\.\.\.\.\.')
-        Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')))
+        Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
+        Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
+        FeedOrder=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@('Ciencia')})))[0].Id -eq 'A')
     }
     foreach($key in $checks.Keys){Write-Host ('['+$(if($checks[$key]){'PASS'}else{'FAIL'})+'] '+$key)}
     if($checks.Values -contains $false){throw 'Self-test failed'}
@@ -1716,6 +1746,368 @@ function Save-NexusRouterSettings {
     Paint 'Selective backup only; use the vendor UI for a full private configuration backup / Copia selectiva; usa la interfaz oficial para copia completa privada.'
 }
 
+
+$script:universeCatalog=@()
+$script:universeQueue=@()
+$script:universeIndex=0
+$script:universeMode='all'
+$script:universeGenres=@('Tecnologia','Ciencia ficcion','Misterio','Ciencia','Aventura','Humor','Otros')
+function Get-NexusUniverseDir {
+    $dir=Join-Path $script:settingsPath 'Universe'
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    $dir
+}
+function Get-NexusUniversePrefs {
+    $p=Read-NexusState 'universe-preferences.json'
+    if(!$p){return [pscustomobject]@{Personalize=$false;Genres=@();Likes=@();Saved=@()}}
+    return [pscustomobject]@{Personalize=($p.Personalize -eq $true);Genres=@($p.Genres|Where-Object {$_ -in $script:universeGenres});Likes=@($p.Likes|Where-Object {$_ -match '^N\d{4,8}$'});Saved=@($p.Saved|Where-Object {$_ -match '^N\d{4,8}$'})}
+}
+function Save-NexusUniversePrefs($p){Save-NexusState 'universe-preferences.json' $p}
+function Convert-NexusPlain($value){
+    return ([string]$value -replace '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]','')
+}
+function Get-NexusGlobalCatalog([switch]$Refresh){
+    if($script:universeCatalog.Count -and !$Refresh){return $script:universeCatalog}
+    try{
+        $data=Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/ivanalonsomendez15-cpu/NEXUS-OS/main/universe/catalog.json' -TimeoutSec 15 -ErrorAction Stop
+        if($data.schema -ne 1 -or @($data.items).Count -gt 300){throw 'Unsupported catalog'}
+        $items=@(foreach($p in $data.items){
+            if($p.id -match '^N\d{4,8}$' -and $p.kind -in @('short','book','post') -and $p.genre -in $script:universeGenres -and $p.date -match '^\d{4}-\d{2}-\d{2}$' -and $p.title -and ([string]$p.title).Length -le 100 -and $p.body -and ([string]$p.body).Length -le 40000){
+                [pscustomobject]@{Id=[string]$p.id;Kind=[string]$p.kind;Genre=[string]$p.genre;Date=[string]$p.date;Title=(Convert-NexusPlain $p.title);Body=(Convert-NexusPlain $p.body);Author=(Convert-NexusPlain $p.author)}
+            }
+        })
+        if(!$items.Count -or @($items.Id|Select-Object -Unique).Count -ne $items.Count){throw 'Catalog empty or duplicate IDs'}
+        $script:universeCatalog=$items
+        Save-NexusState 'universe-catalog-cache.json' ([pscustomobject]@{Items=$items})
+    }catch{
+        $cache=Read-NexusState 'universe-catalog-cache.json'
+        if($cache){$script:universeCatalog=@($cache.Items);Paint 'Offline cached catalog / Catalogo guardado sin conexion' Yellow}
+        else{Paint 'Catalog unavailable / Catalogo no disponible' Yellow;return}
+    }
+    return $script:universeCatalog
+}
+function Get-NexusRankedFeed($items,$prefs){
+    $items=@($items)
+    if($prefs.Personalize){
+        return @($items|Sort-Object @{Expression={if($_.Genre -in $prefs.Genres){1}else{0}};Descending=$true},@{Expression={$_.Date};Descending=$true},Id)
+    }
+    return @($items|Sort-Object @{Expression={$_.Date};Descending=$true},Id)
+}
+function Show-NexusUniverse {
+    Paint 'N E X U S  //  U N I V E R S E  4.0'
+    Paint 'ai | aibook | write | chapter | read | books | feed | shorts | search | next | prev | like | save | privacy'
+    Paint 'Shared editorial catalog + local drafts. No public user uploads yet / Catalogo editorial compartido y borradores locales. Sin subidas publicas de usuarios.'
+}
+function Show-NexusCatalogTable($items){
+    if(!@($items).Count){Paint 'No results / Sin resultados';return}
+    $items|Select-Object Id,Date,Kind,Genre,Title|Format-Table -Wrap|Out-Host
+}
+function Show-NexusUniverseFeed($mode='all',[switch]$Refresh){
+    $all=@(Get-NexusGlobalCatalog -Refresh:$Refresh)
+    if(!$all.Count){return}
+    $script:universeMode=$mode
+    if($mode -eq 'short'){$all=@($all|Where-Object Kind -eq 'short')}
+    $script:universeQueue=@(Get-NexusRankedFeed $all (Get-NexusUniversePrefs))
+    $script:universeIndex=0
+    Show-NexusUniverseCurrent
+}
+function Show-NexusUniverseCurrent {
+    if(!$script:universeQueue.Count){Paint 'Run feed or shorts first / Ejecuta feed o shorts primero';return}
+    $p=$script:universeQueue[$script:universeIndex]
+    $pref=Get-NexusUniversePrefs
+    Paint ('NEXUS FEED / '+($script:universeIndex+1)+' OF '+$script:universeQueue.Count+' | '+$p.Id+' | '+$p.Date)
+    Paint ($p.Genre+' // '+$p.Author) Gray
+    Paint $p.Title
+    $body=[string]$p.Body
+    if($p.Kind -eq 'book' -and $body.Length -gt 450){$body=$body.Substring(0,450)+'...'}
+    Write-Host (Convert-NexusPlain $body)
+    Paint ('Liked / Me gusta: '+($p.Id -in $pref.Likes)+' | Saved / Guardado: '+($p.Id -in $pref.Saved)) Gray
+    Paint 'next | prev | like | save | read | reportpost | exitfeed' Gray
+}
+function Move-NexusUniverse($delta){
+    if(!$script:universeQueue.Count){Paint 'Run feed first / Ejecuta feed primero';return}
+    $n=$script:universeIndex+$delta
+    if($n -lt 0 -or $n -ge $script:universeQueue.Count){Paint 'End of available posts / Fin de publicaciones disponibles' Yellow;return}
+    $script:universeIndex=$n
+    Show-NexusUniverseCurrent
+}
+function Show-NexusShorts {
+    Show-NexusUniverseFeed 'short'
+    if(!$script:universeQueue.Count){return}
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $form=New-Object Windows.Forms.Form
+    $form.Text='NEXUS SHORTS // READING'
+    $form.ClientSize=New-Object Drawing.Size(360,640)
+    $form.MinimumSize=$form.Size
+    $form.StartPosition='CenterScreen'
+    $form.BackColor=[Drawing.Color]::FromArgb(4,17,9)
+    $form.ForeColor=[Drawing.Color]::Lime
+    $form.Font=New-Object Drawing.Font('Segoe UI',11)
+    $title=New-Object Windows.Forms.Label
+    $title.SetBounds(18,18,324,78);$title.Font=New-Object Drawing.Font('Segoe UI',19,[Drawing.FontStyle]::Bold)
+    $info=New-Object Windows.Forms.Label
+    $info.SetBounds(18,105,324,45)
+    $body=New-Object Windows.Forms.TextBox
+    $body.SetBounds(18,156,324,370);$body.Multiline=$true;$body.ReadOnly=$true;$body.ScrollBars='Vertical';$body.BackColor=$form.BackColor;$body.ForeColor=[Drawing.Color]::White;$body.BorderStyle='None'
+    $prev=New-Object Windows.Forms.Button
+    $prev.Text='Anterior';$prev.SetBounds(18,545,152,42)
+    $next=New-Object Windows.Forms.Button
+    $next.Text='Siguiente';$next.SetBounds(190,545,152,42)
+    $close=New-Object Windows.Forms.Button
+    $close.Text='Volver / Back';$close.SetBounds(18,593,324,30)
+    $form.Controls.AddRange(@($title,$info,$body,$prev,$next,$close))
+    $ctx=[pscustomobject]@{Items=@($script:universeQueue);Index=0}
+    $render={
+        $p=$ctx.Items[$ctx.Index]
+        $title.Text=$p.Title
+        $info.Text=($ctx.Index+1).ToString()+'/'+$ctx.Items.Count+' | '+$p.Id+' | '+$p.Genre
+        $body.Text=$p.Body
+        $prev.Enabled=($ctx.Index -gt 0);$next.Enabled=($ctx.Index -lt $ctx.Items.Count-1)
+    }.GetNewClosure()
+    $prev.Add_Click({if($ctx.Index -gt 0){$ctx.Index--; & $render}}.GetNewClosure())
+    $next.Add_Click({if($ctx.Index -lt $ctx.Items.Count-1){$ctx.Index++; & $render}}.GetNewClosure())
+    $close.Add_Click({$form.Close()}.GetNewClosure())
+    $form.KeyPreview=$true
+    $form.Add_KeyDown({param($sender,$event)if($event.KeyCode -eq [Windows.Forms.Keys]::Escape){$form.Close()}}.GetNewClosure())
+    & $render
+    try{[void]$form.ShowDialog();$script:universeIndex=$ctx.Index}finally{$form.Dispose()}
+}
+function Find-NexusUniverse($query){
+    $items=@(Get-NexusGlobalCatalog)
+    if(!$query){$query=Read-Host 'ID, date, title, author or genre / ID, fecha, titulo, autor o genero'}
+    $q=[string]$query
+    if(!$q.Trim()){return}
+    Show-NexusCatalogTable @($items|Where-Object {($_.Id+' '+$_.Date+' '+$_.Title+' '+$_.Author+' '+$_.Genre).IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0})
+}
+function Get-NexusLocalBooks {
+    $dir=Get-NexusUniverseDir
+    foreach($f in (Get-ChildItem -LiteralPath $dir -File -Filter 'B*.json' -ErrorAction SilentlyContinue)){
+        if($f.Name -notmatch '^B[a-f0-9]{32}\.json$' -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+        try{
+            $b=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8|ConvertFrom-Json
+            if($b.Id -eq $f.BaseName -and $b.Title -and $b.Body){$b}
+        }catch{}
+    }
+}
+function Save-NexusBook($book){
+    if($book.Id -notmatch '^B[a-f0-9]{32}$' -or !$book.Title -or !$book.Body -or $book.Body.Length -gt 200000){throw 'Invalid book'}
+    $file=Join-Path (Get-NexusUniverseDir) ($book.Id+'.json')
+    if((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid book path'}
+    $book|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $file -Encoding UTF8
+}
+function Get-NexusBookItem($id){
+    if(!$id -and $script:universeQueue.Count){return $script:universeQueue[$script:universeIndex]}
+    if(!$id){$id=Read-Host 'Book or post ID / ID de libro o publicacion'}
+    if($id -match '^B[a-f0-9]{32}$'){return (Get-NexusLocalBooks|Where-Object Id -eq $id|Select-Object -First 1)}
+    if($id -match '^N\d{4,8}$'){return (Get-NexusGlobalCatalog|Where-Object Id -eq $id|Select-Object -First 1)}
+    Paint 'Invalid ID / ID no valido' Yellow
+}
+function Read-NexusBookText {
+    Paint 'Enter text line by line. Finish with a line containing only . / Escribe texto. Termina con una linea que solo contenga .'
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $count=0
+    while($count -lt 200000){
+        $line=Read-Host
+        if($line -eq '.' -or $null -eq $line){break}
+        if($count+$line.Length+2 -gt 200000){break}
+        $lines.Add($line);$count+=$line.Length+2
+    }
+    return ($lines -join [Environment]::NewLine)
+}
+function New-NexusBook($kind='book'){
+    $title=(Read-Host 'Title / Titulo').Trim()
+    if(!$title -or $title.Length -gt 100){Paint 'Title required, max 100 characters / Titulo obligatorio, maximo 100 caracteres' Yellow;return}
+    Paint ($script:universeGenres -join ' | ')
+    $genre=Read-Host 'Genre / Genero'
+    if($genre -notin $script:universeGenres){$genre='Otros'}
+    $body=Read-NexusBookText
+    if(!$body.Trim() -or ($kind -eq 'short' -and $body.Length -gt 1500)){Paint 'Empty or short too long / Vacio o short demasiado largo' Yellow;return}
+    $book=[pscustomobject]@{Id=('B'+[guid]::NewGuid().ToString('N'));Title=$title;Genre=$genre;Kind=$kind;Body=$body;Date=(Get-Date -Format yyyy-MM-dd);Author='Private local draft';Status='local'}
+    Save-NexusBook $book
+    Paint ('Saved private draft / Borrador privado guardado: '+$book.Id)
+}
+function Add-NexusBookChapter($id){
+    if(!$id){$id=Read-Host 'Local book ID / ID libro local'}
+    if($id -notmatch '^B[a-f0-9]{32}$'){return}
+    $b=Get-NexusBookItem $id
+    if(!$b -or $b.Kind -ne 'book'){Paint 'Local book not found / Libro local no encontrado' Yellow;return}
+    $chapter=Read-NexusBookText
+    if(!$chapter.Trim()){return}
+    $b.Body=$b.Body+[Environment]::NewLine+[Environment]::NewLine+$chapter
+    if($b.Body.Length -gt 200000){Paint 'Book limit reached / Limite del libro alcanzado' Yellow;return}
+    Save-NexusBook $b
+    Paint 'Chapter appended / Capitulo añadido'
+}
+function Get-NexusReaderPages($body,$size=1200){
+    $rest=[string]$body
+    while($rest.Length -gt $size){
+        $cut=$rest.LastIndexOf(' ',$size)
+        if($cut -lt ($size/2)){$cut=$size}
+        $rest.Substring(0,$cut)
+        $rest=$rest.Substring($cut).TrimStart()
+    }
+    if($rest.Length){$rest}
+}
+function Show-NexusReader($id){
+    $b=Get-NexusBookItem $id
+    if(!$b){Paint 'Item not found / No encontrado' Yellow;return}
+    $pages=@(Get-NexusReaderPages $b.Body)
+    if(!$pages.Count){return}
+    $marks=Read-NexusState 'universe-bookmarks.json'
+    $page=0
+    if($marks){$prop=$marks.PSObject.Properties[$b.Id];if($prop){$page=[math]::Max(0,[math]::Min($pages.Count-1,[int]$prop.Value))}}
+    while($true){
+        Clear-Host
+        Paint ($b.Title+' | '+$b.Id+' | PAGE / PAGINA '+($page+1)+'/'+$pages.Count)
+        Write-Host (Convert-NexusPlain $pages[$page])
+        $choice=Read-Host 'N next/siguiente | P previous/anterior | B bookmark/marcador | Q quit/salir'
+        switch($choice.ToLowerInvariant()){
+            'n'{if($page -lt $pages.Count-1){$page++}}
+            'p'{if($page -gt 0){$page--}}
+            'b'{
+                $map=@{}
+                if($marks){foreach($p in $marks.PSObject.Properties){$map[$p.Name]=$p.Value}}
+                $map[$b.Id]=$page
+                Save-NexusState 'universe-bookmarks.json' $map
+                $marks=Read-NexusState 'universe-bookmarks.json'
+            }
+            'q'{return}
+            default {if(!$choice){return}}
+        }
+    }
+}
+function Export-NexusBook($id,$format='txt'){
+    $b=Get-NexusBookItem $id
+    if(!$b){return}
+    $base=Join-Path (Get-NexusUniverseDir) ('export-'+$b.Id)
+    if($format -eq 'html'){
+        $title=[Net.WebUtility]::HtmlEncode([string]$b.Title)
+        $body=[Net.WebUtility]::HtmlEncode([string]$b.Body)
+        $html='<!doctype html><meta charset="utf-8"><title>'+$title+'</title><style>body{max-width:70ch;margin:3rem auto;font:18px/1.7 Georgia,serif;padding:1rem}article{white-space:pre-wrap}@page{margin:2cm}</style><h1>'+$title+'</h1><article>'+$body+'</article>'
+        $file=$base+'.html'
+        if((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid export path'}
+        Set-Content -LiteralPath $file -Value $html -Encoding UTF8
+        Paint 'Open print dialog and choose Microsoft Print to PDF / Abre imprimir y elige Microsoft Print to PDF'
+        if(Confirm-Nexus 'Open local print-ready file? / Abrir archivo local listo para imprimir?'){Start-Process $file}
+    }else{
+        $file=$base+'.txt'
+        if((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid export path'}
+        Set-Content -LiteralPath $file -Value ($b.Title+[Environment]::NewLine+[Environment]::NewLine+$b.Body) -Encoding UTF8
+        if(Confirm-Nexus 'Open in Windows Notepad? / Abrir en Bloc de notas?'){Start-Process notepad.exe -ArgumentList ('"'+$file+'"')}
+    }
+    Paint ('Saved / Guardado: '+$file)
+}
+function Set-NexusUniverseReaction($kind){
+    if(!$script:universeQueue.Count){Paint 'Run feed first / Ejecuta feed primero';return}
+    $p=Get-NexusUniversePrefs
+    $id=$script:universeQueue[$script:universeIndex].Id
+    $list=@($p.$kind)
+    if($id -in $list){$p.$kind=@($list|Where-Object {$_ -ne $id})}else{$p.$kind=@($list+$id)}
+    Save-NexusUniversePrefs $p
+    Show-NexusUniverseCurrent
+}
+function Show-NexusUniversePrivacy {
+    $p=Get-NexusUniversePrefs
+    Paint ('Personalization / Personalizacion: '+$p.Personalize)
+    Paint ('Genres / Generos: '+($p.Genres -join ', '))
+    Paint '1 Choose genres and enable | 2 Chronological | 3 Reset preferences | 0 Back'
+    Paint 'No time tracking. Local preferences only / Sin seguimiento de tiempo. Preferencias locales.'
+    $c=Read-Host 'Option / Opcion'
+    if($c -eq '1'){
+        for($i=0;$i -lt $script:universeGenres.Count;$i++){Write-Host (($i+1).ToString()+'. '+$script:universeGenres[$i])}
+        $inputGenres=Read-Host 'Numbers separated by commas / Numeros separados por comas'
+        $selected=@(foreach($v in ($inputGenres -split ',')){if($v.Trim() -match '^[1-7]$'){$script:universeGenres[[int]$v.Trim()-1]}})
+        $p.Genres=@($selected|Select-Object -Unique);$p.Personalize=$true
+    }elseif($c -eq '2'){$p.Personalize=$false}
+    elseif($c -eq '3'){if(!(Confirm-Nexus 'Reset likes favorites and preferences? / Borrar favoritos y preferencias?')){return};$p.Personalize=$false;$p.Genres=@();$p.Likes=@();$p.Saved=@()}
+    else{return}
+    Save-NexusUniversePrefs $p
+    Paint 'Saved locally / Guardado localmente'
+}
+function Save-NexusSubmission($id){
+    if(!$id){$id=Read-Host 'Local draft ID / ID de borrador local'}
+    if($id -notmatch '^B[a-f0-9]{32}$'){return}
+    $b=Get-NexusBookItem $id
+    if(!$b){return}
+    if(!(Confirm-Nexus 'Prepare private submission file? Original content, no personal data. NOT uploaded / Preparar archivo privado original sin datos personales? NO se sube.')){return}
+    $file=Join-Path (Get-NexusUniverseDir) ('submission-'+$b.Id+'.json')
+    if(Test-Path -LiteralPath $file){Paint 'Submission already exists / Ya existe solicitud local';return}
+    [pscustomobject]@{Title=$b.Title;Body=$b.Body;Genre=$b.Genre;Kind=$b.Kind;Status='local-only';Prepared=(Get-Date -Format o)}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $file -Encoding UTF8
+    Paint ('Private submission file / Solicitud privada: '+$file)
+    Paint 'No publishing server available; not public / Sin servidor de publicacion; no es publico' Yellow
+}
+function Save-NexusPostReport {
+    if(!$script:universeQueue.Count){Paint 'Run feed first / Ejecuta feed primero';return}
+    $p=$script:universeQueue[$script:universeIndex]
+    $reason=Read-Host 'Reason (no personal information) / Motivo (sin datos personales)'
+    if(!$reason.Trim() -or $reason.Length -gt 500){return}
+    if(!(Confirm-Nexus 'Save local report only? Not sent to moderators / Guardar denuncia solo local? No se envia a moderadores')){return}
+    $name='report-'+[guid]::NewGuid().ToString('N')+'.json'
+    Save-NexusState $name ([pscustomobject]@{Id=$p.Id;Reason=$reason;Status='local-only'})
+    Paint ('Local report / Denuncia local: '+(Get-NexusStateFile $name))
+}
+function Invoke-NexusAiText($messages,$maxTokens=1000){
+    if(!$env:OPENAI_API_KEY){throw 'No configured API key. Use aiweb / Sin clave API configurada. Usa aiweb'}
+    $payload=@{model='gpt-5.4-mini';input=@($messages);instructions='You are a helpful educational and creative assistant for all ages. Do not ask for personal data. Do not assist with harmful or unauthorized computer activity. Write original age-appropriate fiction when requested. You cannot control this computer.';max_output_tokens=$maxTokens;store=$false}
+    $response=Invoke-RestMethod -Uri 'https://api.openai.com/v1/responses' -Method Post -Headers @{Authorization=('Bearer '+$env:OPENAI_API_KEY)} -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($payload|ConvertTo-Json -Depth 8 -Compress))) -TimeoutSec 75 -ErrorAction Stop
+    $result=@(foreach($o in $response.output){if($o.type -eq 'message'){foreach($c in $o.content){if($c.type -eq 'output_text'){$c.text}elseif($c.type -eq 'refusal'){$c.refusal}}}})
+    if(!$result.Count){throw 'No text returned / Sin texto de respuesta'}
+    return (Convert-NexusPlain ($result -join [Environment]::NewLine))
+}
+function Open-NexusAiWeb {
+    if(Confirm-Nexus 'Open ChatGPT in your browser? Use your authorized account / Abrir ChatGPT en navegador? Usa tu cuenta autorizada.'){Start-Process 'https://chatgpt.com/'}
+}
+function Show-NexusAI {
+    if(!$env:OPENAI_API_KEY){Paint 'Console AI requires an authorized configured API account; usage can cost money. No key is requested or stored / IA de consola requiere cuenta API autorizada; puede tener coste. No se pide ni guarda clave.' Yellow;Open-NexusAiWeb;return}
+    if(!(Confirm-Nexus 'Use the configured OpenAI API? Messages are sent to OpenAI and usage can cost money. Do not include private data / Usar API configurada? Se envian mensajes y puede tener coste. Sin datos privados.')){return}
+    $history=New-Object 'System.Collections.Generic.List[object]'
+    Paint 'NEXUS AI // Live model / Modelo real | /exit to return | 5 requests maximum per session'
+    for($i=0;$i -lt 5;$i++){
+        $q=Read-Host 'YOU / TU'
+        if(!$q -or $q -eq '/exit'){break}
+        if($q.Length -gt 2000){Paint 'Message too long / Mensaje demasiado largo' Yellow;continue}
+        $history.Add(@{role='user';content=$q})
+        try{
+            $answer=Invoke-NexusAiText $history.ToArray() 1000
+            $history.Add(@{role='assistant';content=$answer})
+            Paint 'NEXUS AI >'
+            Write-Host $answer
+        }catch{$history.RemoveAt($history.Count-1);Paint 'API request failed; check authorized account and quota / Fallo API; revisa cuenta autorizada y cuota' Yellow;break}
+    }
+}
+function Add-NexusAiBook($id){
+    if(!$env:OPENAI_API_KEY){Paint 'Requires configured authorized API account; may cost money / Requiere API autorizada; puede tener coste' Yellow;return}
+    if(!$id){$id=Read-Host 'Local book ID / ID libro local'}
+    if($id -notmatch '^B[a-f0-9]{32}$'){return}
+    $b=Get-NexusBookItem $id
+    if(!$b -or $b.Kind -ne 'book'){return}
+    $topic=Read-Host 'Next chapter idea / Idea para el siguiente capitulo'
+    if(!$topic -or $topic.Length -gt 1000){return}
+    if(!(Confirm-Nexus 'Send title, idea and last 3000 characters to OpenAI? May cost money; no personal data / Enviar titulo, idea y ultimos 3000 caracteres? Puede tener coste; sin datos personales.')){return}
+    $tail=$b.Body.Substring([math]::Max(0,$b.Body.Length-3000))
+    $prompt='Write one original chapter in Spanish, suitable for all ages. Title: '+$b.Title+'; genre: '+$b.Genre+'; idea: '+$topic+'; previous excerpt: '+$tail
+    $answer=Invoke-NexusAiText @(@{role='user';content=$prompt}) 2200
+    Write-Host $answer
+    if(Confirm-Nexus 'Append this reviewed chapter? / Añadir este capitulo revisado?'){
+        $b.Body=$b.Body+[Environment]::NewLine+[Environment]::NewLine+$answer
+        Save-NexusBook $b
+        Paint 'Chapter saved / Capitulo guardado'
+    }
+}
+function Show-NexusLocalVideo {
+    $file=Read-Host 'Local video path / Ruta de video local'
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){return}
+    $item=Get-Item -LiteralPath $file
+    if($item.Extension -notin @('.mp4','.webm','.mov','.wmv','.mkv') -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){Paint 'Unsupported local video / Video local no compatible' Yellow;return}
+    if(Confirm-Nexus 'Open local video in Windows default player? / Abrir video local en reproductor de Windows?'){Start-Process -FilePath $item.FullName}
+}
+function Show-NexusUniverseProfile {
+    $p=Get-NexusUniversePrefs
+    Paint 'LOCAL PROFILE / PERFIL LOCAL (no online account)'
+    Paint ('Saved / Favoritos: '+@($p.Saved).Count+' | Likes: '+@($p.Likes).Count+' | Private drafts / Borradores: '+@(Get-NexusLocalBooks).Count)
+    Paint ('Preferences / Preferencias: '+$p.Personalize+' | '+($p.Genres -join ', '))
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -1887,7 +2279,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 593 -or $script:lookup.Count -ne 593){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 621 -or $script:lookup.Count -ne 621){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
