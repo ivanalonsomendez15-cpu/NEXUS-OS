@@ -145,6 +145,8 @@ Add-Command 'reportpost' 'Save a report locally without sending to a server' 'Gu
 Add-Command 'refreshfeed' 'Refresh shared catalog from GitHub' 'Actualizar catalogo compartido desde GitHub' 'Universe' { Show-NexusUniverseFeed 'all' -Refresh }
 Add-Command 'video' 'Open an explicitly selected local video in Windows' 'Abrir video local seleccionado en Windows' 'Universe' { Show-NexusLocalVideo }
 Add-Command 'exitfeed' 'Clear current feed navigation state' 'Limpiar estado de navegacion del catalogo' 'Universe' { $script:universeQueue=@();$script:universeIndex=0;Paint 'Feed closed / Catalogo cerrado' }
+Add-Command 'upload' 'Import original local TXT as a private draft without upload' 'Importar TXT original como borrador privado sin subirlo' 'Universe' { Import-NexusLocalText }
+Add-Command 'bookedit' 'Open native graphical editor for a private book' 'Abrir editor grafico nativo para libro privado' 'Universe' { Edit-NexusLocalBook $argText }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1556,7 +1558,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=621
+    $expected=623
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1769,7 +1771,9 @@ function Convert-NexusPlain($value){
 function Get-NexusGlobalCatalog([switch]$Refresh){
     if($script:universeCatalog.Count -and !$Refresh){return $script:universeCatalog}
     try{
-        $data=Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/ivanalonsomendez15-cpu/NEXUS-OS/main/universe/catalog.json' -TimeoutSec 15 -ErrorAction Stop
+        $res=Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/ivanalonsomendez15-cpu/NEXUS-OS/main/universe/catalog.json' -TimeoutSec 15 -ErrorAction Stop
+        $raw=if($res.Content -is [byte[]]){[Text.Encoding]::UTF8.GetString($res.Content)}else{[string]$res.Content}
+        $data=$raw|ConvertFrom-Json
         if($data.schema -ne 1 -or @($data.items).Count -gt 300){throw 'Unsupported catalog'}
         $items=@(foreach($p in $data.items){
             if($p.id -match '^N\d{4,8}$' -and $p.kind -in @('short','book','post') -and $p.genre -in $script:universeGenres -and $p.date -match '^\d{4}-\d{2}-\d{2}$' -and $p.title -and ([string]$p.title).Length -le 100 -and $p.body -and ([string]$p.body).Length -le 40000){
@@ -1795,7 +1799,7 @@ function Get-NexusRankedFeed($items,$prefs){
 }
 function Show-NexusUniverse {
     Paint 'N E X U S  //  U N I V E R S E  4.0'
-    Paint 'ai | aibook | write | chapter | read | books | feed | shorts | search | next | prev | like | save | privacy'
+    Paint 'ai | aibook | write | bookedit | chapter | read | books | feed | shorts | search | next | prev | like | save | privacy'
     Paint 'Shared editorial catalog + local drafts. No public user uploads yet / Catalogo editorial compartido y borradores locales. Sin subidas publicas de usuarios.'
 }
 function Show-NexusCatalogTable($items){
@@ -1875,8 +1879,16 @@ function Show-NexusShorts {
 function Find-NexusUniverse($query){
     $items=@(Get-NexusGlobalCatalog)
     if(!$query){$query=Read-Host 'ID, date, title, author or genre / ID, fecha, titulo, autor o genero'}
-    $q=[string]$query
-    if(!$q.Trim()){return}
+    $q=([string]$query).Trim()
+    if(!$q){return}
+    if($q -match '^\d{1,8}$'){
+        $id='N'+([long]$q).ToString('D4')
+        Show-NexusCatalogTable @($items|Where-Object Id -eq $id);return
+    }
+    if($q -match '^(\d{4}-\d{2}-\d{2})\s+(\d{1,8})$'){
+        $date=$Matches[1];$id='N'+([long]$Matches[2]).ToString('D4')
+        Show-NexusCatalogTable @($items|Where-Object {$_.Id -eq $id -and $_.Date -eq $date});return
+    }
     Show-NexusCatalogTable @($items|Where-Object {($_.Id+' '+$_.Date+' '+$_.Title+' '+$_.Author+' '+$_.Genre).IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0})
 }
 function Get-NexusLocalBooks {
@@ -1898,6 +1910,7 @@ function Save-NexusBook($book){
 function Get-NexusBookItem($id){
     if(!$id -and $script:universeQueue.Count){return $script:universeQueue[$script:universeIndex]}
     if(!$id){$id=Read-Host 'Book or post ID / ID de libro o publicacion'}
+    if($id -match '^\d{1,8}$'){$id='N'+([long]$id).ToString('D4')}
     if($id -match '^B[a-f0-9]{32}$'){return (Get-NexusLocalBooks|Where-Object Id -eq $id|Select-Object -First 1)}
     if($id -match '^N\d{4,8}$'){return (Get-NexusGlobalCatalog|Where-Object Id -eq $id|Select-Object -First 1)}
     Paint 'Invalid ID / ID no valido' Yellow
@@ -2108,6 +2121,58 @@ function Show-NexusUniverseProfile {
     Paint ('Preferences / Preferencias: '+$p.Personalize+' | '+($p.Genres -join ', '))
 }
 
+
+function Import-NexusLocalText {
+    $file=Read-Host 'Path to your original local UTF-8 TXT / Ruta a TXT UTF-8 original local'
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){return}
+    $f=Get-Item -LiteralPath $file
+    if($f.Extension -ne '.txt' -or $f.Length -gt 800000 -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){Paint 'TXT up to 800 KB required / Requiere TXT hasta 800 KB' Yellow;return}
+    $body=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8
+    if(!$body -or $body.Length -gt 200000){Paint 'Text limit: 200000 characters / Limite: 200000 caracteres' Yellow;return}
+    $title=(Read-Host 'Book title / Titulo del libro').Trim()
+    if(!$title -or $title.Length -gt 100){return}
+    Paint ($script:universeGenres -join ' | ')
+    $genre=Read-Host 'Genre / Genero'
+    if($genre -notin $script:universeGenres){$genre='Otros'}
+    if(!(Confirm-Nexus 'Import a private local draft? Nothing is uploaded / Importar borrador privado local? No se sube nada')){return}
+    $book=[pscustomobject]@{Id=('B'+[guid]::NewGuid().ToString('N'));Title=$title;Genre=$genre;Kind='book';Body=$body;Date=(Get-Date -Format yyyy-MM-dd);Author='Private local draft';Status='local'}
+    Save-NexusBook $book
+    Paint ('Private draft / Borrador privado: '+$book.Id)
+}
+function Edit-NexusLocalBook($id){
+    if(!$id){$id=Read-Host 'Local book ID / ID de libro local'}
+    if($id -notmatch '^B[a-f0-9]{32}$'){Paint 'Only private drafts can be edited / Solo borradores privados' Yellow;return}
+    $b=Get-NexusBookItem $id
+    if(!$b){return}
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $form=New-Object Windows.Forms.Form
+    $form.Text='NEXUS STUDIO // PRIVATE BOOK EDITOR'
+    $form.ClientSize=New-Object Drawing.Size(860,640)
+    $form.MinimumSize=New-Object Drawing.Size(500,400)
+    $form.StartPosition='CenterScreen'
+    $form.BackColor=[Drawing.Color]::FromArgb(4,17,9)
+    $form.ForeColor=[Drawing.Color]::Lime
+    $form.Font=New-Object Drawing.Font('Segoe UI',11)
+    $title=New-Object Windows.Forms.TextBox
+    $title.Dock='Top';$title.MaxLength=100;$title.Text=$b.Title
+    $text=New-Object Windows.Forms.TextBox
+    $text.Dock='Fill';$text.Multiline=$true;$text.ScrollBars='Vertical';$text.MaxLength=200000;$text.AcceptsReturn=$true;$text.Text=$b.Body
+    $text.BackColor=$form.BackColor;$text.ForeColor=[Drawing.Color]::White
+    $save=New-Object Windows.Forms.Button
+    $save.Dock='Bottom';$save.Height=48;$save.Text='Guardar borrador privado / Save private draft'
+    $save.DialogResult=[Windows.Forms.DialogResult]::OK
+    $form.Controls.Add($text);$form.Controls.Add($title);$form.Controls.Add($save)
+    try{
+        $result=$form.ShowDialog()
+        if($result -eq [Windows.Forms.DialogResult]::OK){
+            if(!$title.Text.Trim() -or !$text.Text.Trim() -or ($b.Kind -eq 'short' -and $text.Text.Length -gt 1500)){Paint 'Invalid or too long draft / Borrador no valido o largo' Yellow;return}
+            $b.Title=$title.Text.Trim();$b.Body=$text.Text
+            Save-NexusBook $b
+            Paint 'Private draft updated / Borrador privado actualizado'
+        }
+    }finally{$form.Dispose()}
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -2279,7 +2344,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 621 -or $script:lookup.Count -ne 621){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 623 -or $script:lookup.Count -ne 623){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
