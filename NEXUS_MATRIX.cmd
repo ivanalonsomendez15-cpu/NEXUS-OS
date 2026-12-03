@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.3'
+$script:version='4.4'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -178,6 +178,11 @@ Add-Command 'focus' 'Run a local focus countdown with cancel option' 'Ejecutar t
 Add-Command 'bookforge' 'Generate a reviewed multi-chapter private book with local AI' 'Generar libro privado de varios capitulos revisados con IA local' 'Universe' { Show-NexusBookForge }
 Add-Command 'aiexport' 'Save current local AI chat as a private text file' 'Guardar chat IA local actual como texto privado' 'Universe' { Show-NexusAiTranscript }
 Add-Command 'sessionstats' 'Summarize recognized command use in this session' 'Resumir uso de comandos reconocidos en esta sesion' 'Core' { Show-NexusSessionStats }
+Add-Command 'desktop' 'Open integrated Infinity desktop with six native applications' 'Abrir escritorio Infinity integrado con seis aplicaciones nativas' 'Core' { Show-NexusDesktop 'home' }
+Add-Command 'aistudio' 'Open native streaming local AI chat with cancellation' 'Abrir chat IA local grafico con respuesta progresiva y cancelacion' 'Universe' { Show-NexusDesktop 'chat' }
+Add-Command 'studio' 'Open integrated private book studio' 'Abrir estudio integrado de libros privados' 'Universe' { Show-NexusDesktop 'books' }
+Add-Command 'discover' 'Open integrated editorial reading feed' 'Abrir catalogo editorial integrado' 'Universe' { Show-NexusDesktop 'feed' }
+Add-Command 'workspace' 'Open local private notes workspace' 'Abrir espacio de notas privadas locales' 'Core' { Show-NexusDesktop 'notes' }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1589,7 +1594,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=654
+    $expected=659
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1838,7 +1843,7 @@ function Get-NexusRankedFeed($items,$prefs){
 function Show-NexusUniverse {
     Paint ('N E X U S  //  U N I V E R S E  '+$script:version)
     Paint 'ai | aiask | aistory | aibook | write | bookedit | read | books | feed | shorts | search | privacy'
-    Paint 'mission | palette | capture | aiexplain | gpuinfo | drivemap | focus'
+    Paint 'desktop | aistudio | studio | discover | workspace | mission | palette | capture'
     Paint 'Shared editorial catalog + local drafts. Hosted community requires configured deployment / Catalogo editorial y borradores locales. Comunidad requiere alojamiento configurado.'
     Paint 'global | globalsetup | globalstatus | globalvideos | globalbooks | globalpost | globalai'
     Show-NexusCommunityStatus
@@ -2607,6 +2612,449 @@ function Show-NexusSessionStats {
     $items|Group-Object|Sort-Object Count -Descending|Select-Object -First 12 Count,Name|Format-Table -AutoSize
 }
 
+
+function Show-NexusDesktop($initial='home',[switch]$Test){
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $bg=[Drawing.Color]::FromArgb(5,12,10)
+    $panelColor=[Drawing.Color]::FromArgb(13,29,23)
+    $inputColor=[Drawing.Color]::FromArgb(8,21,16)
+    $lime=[Drawing.Color]::FromArgb(76,255,158)
+    $soft=[Drawing.Color]::FromArgb(207,239,222)
+    $muted=[Drawing.Color]::FromArgb(124,166,145)
+    $font=New-Object Drawing.Font('Segoe UI',11)
+    $headline=New-Object Drawing.Font('Segoe UI',22,[Drawing.FontStyle]::Bold)
+    $mono=New-Object Drawing.Font('Consolas',10)
+    $f=New-Object Windows.Forms.Form
+    $f.Text='NEXUS // INFINITY WORKSPACE '+$script:version
+    $f.ClientSize=New-Object Drawing.Size(1240,780)
+    $f.MinimumSize=New-Object Drawing.Size(940,620)
+    $f.StartPosition='CenterScreen';$f.BackColor=$bg;$f.ForeColor=$soft;$f.Font=$font
+    $f.KeyPreview=$true
+    $root=New-Object Windows.Forms.TableLayoutPanel
+    $root.Dock='Fill';$root.ColumnCount=2;$root.RowCount=3
+    [void]$root.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Absolute,210))
+    [void]$root.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Percent,100))
+    foreach($h in @(90,-1,42)){
+        if($h -lt 0){[void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Percent,100))}
+        else{[void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Absolute,$h))}
+    }
+    $f.Controls.Add($root)
+    $header=New-Object Windows.Forms.Label
+    $header.Dock='Fill';$header.Padding=New-Object Windows.Forms.Padding(22,9,10,5);$header.ForeColor=$lime;$header.Font=$headline
+    $header.Text='N E X U S  //  I N F I N I T Y'
+    $root.Controls.Add($header,0,0);$root.SetColumnSpan($header,2)
+    $side=New-Object Windows.Forms.FlowLayoutPanel
+    $side.Dock='Fill';$side.FlowDirection='TopDown';$side.WrapContents=$false;$side.AutoScroll=$true;$side.BackColor=$panelColor;$side.Padding=New-Object Windows.Forms.Padding(10)
+    $root.Controls.Add($side,0,1)
+    $stage=New-Object Windows.Forms.Panel
+    $stage.Dock='Fill';$stage.Padding=New-Object Windows.Forms.Padding(16,6,16,10);$stage.BackColor=$bg
+    $root.Controls.Add($stage,1,1)
+    $footer=New-Object Windows.Forms.Label
+    $footer.Dock='Fill';$footer.Padding=New-Object Windows.Forms.Padding(12,6,5,0);$footer.Font=$mono;$footer.ForeColor=$muted
+    $root.Controls.Add($footer,0,2);$root.SetColumnSpan($footer,2)
+    $ctx=[pscustomobject]@{Page='';Selected='';Pages=@{};Nav=@{};Job=$null;Chat=(New-Object 'System.Collections.Generic.List[object]');Pending='';Reply='';Started=[datetime]::MinValue;Books=@();BookId='';BookDirty=$false;Loading=$false;NotesDirty=$false;Catalog=@();FeedIndex=0;Model='';Ticks=0}
+    $ver=$script:version;$count=$script:catalog.Count
+    $rows=@($script:catalog|Sort-Object Name)
+    $genres=@($script:universeGenres);$allowed=@($script:aiAllowedModels)
+    $prefs=$null;$bookRoot='';$notePath=''
+    if(!$Test){
+        foreach($m in $script:aiHistory){$ctx.Chat.Add($m)}
+        $bookRoot=Get-NexusUniverseDir
+        $notePath=Join-Path $bookRoot 'workspace-notes.txt'
+        $prefs=Get-NexusUniversePrefs
+    }
+    $makeButton={
+        param($name,$width=145)
+        $b=New-Object Windows.Forms.Button
+        $b.Text=$name;$b.Width=$width;$b.Height=38;$b.FlatStyle='Flat';$b.FlatAppearance.BorderColor=[Drawing.Color]::FromArgb(39,87,61)
+        $b.BackColor=$panelColor;$b.ForeColor=$lime;$b.Font=$font;$b.Margin=New-Object Windows.Forms.Padding(4)
+        return $b
+    }.GetNewClosure()
+    $makeLabel={
+        param($value)
+        $l=New-Object Windows.Forms.Label
+        $l.Text=$value;$l.Dock='Fill';$l.ForeColor=$soft;$l.TextAlign='MiddleLeft';$l.AutoEllipsis=$true
+        return $l
+    }.GetNewClosure()
+    $makeText={
+        param([bool]$multi=$false)
+        $t=New-Object Windows.Forms.TextBox
+        $t.Dock='Fill';$t.BackColor=$inputColor;$t.ForeColor=$soft;$t.BorderStyle='FixedSingle'
+        if($multi){$t.Multiline=$true;$t.ScrollBars='Vertical';$t.AcceptsReturn=$true;$t.WordWrap=$true}
+        return $t
+    }.GetNewClosure()
+    $makeLayout={
+        param($name,$heights)
+        $p=New-Object Windows.Forms.TableLayoutPanel
+        $p.Dock='Fill';$p.BackColor=$bg;$p.ColumnCount=1;$p.RowCount=$heights.Count
+        [void]$p.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Percent,100))
+        foreach($h in $heights){
+            if($h -lt 0){[void]$p.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Percent,100))}
+            else{[void]$p.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Absolute,$h))}
+        }
+        $stage.Controls.Add($p);$p.Visible=$false;$ctx.Pages[$name]=$p
+        return $p
+    }.GetNewClosure()
+    $makeBar={
+        $p=New-Object Windows.Forms.FlowLayoutPanel
+        $p.Dock='Fill';$p.WrapContents=$true;$p.AutoScroll=$true;$p.BackColor=$bg
+        return $p
+    }.GetNewClosure()
+    $go={
+        param($key)
+        if(!$ctx.Pages.ContainsKey($key)){return}
+        foreach($k in $ctx.Pages.Keys){$ctx.Pages[$k].Visible=($k -eq $key)}
+        $ctx.Pages[$key].BringToFront()
+        foreach($k in $ctx.Nav.Keys){$ctx.Nav[$k].BackColor=if($k -eq $key){[Drawing.Color]::FromArgb(27,65,43)}else{$panelColor}}
+        $ctx.Page=$key
+    }.GetNewClosure()
+    foreach($entry in ([ordered]@{'home'='01  CONTROL CENTER';'chat'='02  NEXUS AI';'books'='03  BOOK STUDIO';'feed'='04  DISCOVER';'tools'='05  COMMAND LAB';'notes'='06  WORKSPACE NOTES'}).GetEnumerator()){
+        $btn=& $makeButton $entry.Value 184
+        $btn.Tag=$entry.Key;$btn.TextAlign='MiddleLeft';$btn.Height=48
+        $btn.Add_Click({param($sender,$event)& $go ([string]$sender.Tag)}.GetNewClosure())
+        $side.Controls.Add($btn);$ctx.Nav[$entry.Key]=$btn
+    }
+    $exitBtn=& $makeButton 'VOLVER A TERMINAL' 184
+    $exitBtn.Add_Click({$f.Close()}.GetNewClosure());$side.Controls.Add($exitBtn)
+    $choose={
+        param($name)
+        $ctx.Selected=[string]$name
+        $f.Close()
+        if(!$f.IsDisposed -and $f.Visible){$ctx.Selected=''}
+    }.GetNewClosure()
+    # HOME
+    $home=& $makeLayout 'home' @(58,70,72,-1)
+    $h=& $makeLabel 'INFINITY WORKSPACE';$h.Font=$headline;$h.ForeColor=$lime;$home.Controls.Add($h,0,0)
+    $sub=& $makeLabel ('V'+$ver+' / '+$count+' comandos. Centro local de aplicaciones, IA y diagnostico. No es un sistema operativo independiente.')
+    $home.Controls.Add($sub,0,1)
+    $status=& $makeLabel 'Recursos del equipo: pulsa Actualizar para obtener una muestra real.'
+    $home.Controls.Add($status,0,2)
+    $cards=& $makeBar
+    $home.Controls.Add($cards,0,3)
+    foreach($e in ([ordered]@{'MISSION CONTROL'='mission';'PC DOCTOR'='auto';'WI-FI DOCTOR'='wdoctor';'GPU TELEMETRY'='gpuinfo';'BOOK FORGE'='bookforge';'LOCAL AI SETUP'='aisetup';'GLOBAL CATALOG'='global';'MATRIX RAIN'='matrix';'INTEGRITY TEST'='selftest'}).GetEnumerator()){
+        $b=& $makeButton $e.Key 188;$b.Height=72;$b.Tag=$e.Value
+        $b.Add_Click({param($sender,$event)& $choose ([string]$sender.Tag)}.GetNewClosure())
+        $cards.Controls.Add($b)
+    }
+    $sample=& $makeButton 'ACTUALIZAR RECURSOS' 188;$sample.Height=72;$cards.Controls.Add($sample)
+    $metricFn=(Get-Command Get-NexusMissionMetrics -CommandType Function).ScriptBlock
+    $sample.Add_Click({
+        $sample.Enabled=$false
+        try{
+            $status.Text='Midiendo...';$status.Refresh()
+            $m=& $metricFn
+            $status.Text=('CPU: '+$(if($null -eq $m.CPU){'N/A'}else{[math]::Round($m.CPU,1).ToString()+'%'})+'  |  RAM: '+$(if($null -eq $m.RAM){'N/A'}else{[math]::Round($m.RAM,1).ToString()+'%'})+'  |  GPU motor: '+$(if($null -eq $m.GPU){'N/A'}else{[math]::Round($m.GPU,1).ToString()+'%'})+'  |  Disco libre: '+$(if($null -eq $m.DiskFree){'N/A'}else{[math]::Round($m.DiskFree,1).ToString()+'%'}))
+        }catch{$status.Text='No se pudo obtener la muestra.'}finally{$sample.Enabled=$true}
+    }.GetNewClosure())
+    # LOCAL AI: live streamed text, cancellation, no execution of generated commands.
+    $chat=& $makeLayout 'chat' @(45,-1,84,54,30)
+    $aiHeader=& $makeLabel 'NEXUS AI  /  LOCAL INFERENCE';$aiHeader.Font=$headline;$aiHeader.ForeColor=$lime
+    $chat.Controls.Add($aiHeader,0,0)
+    $log=New-Object Windows.Forms.RichTextBox
+    $log.Dock='Fill';$log.ReadOnly=$true;$log.BackColor=$inputColor;$log.ForeColor=$soft;$log.BorderStyle='FixedSingle';$log.Font=$font;$log.DetectUrls=$false
+    $chat.Controls.Add($log,0,1)
+    $prompt=& $makeText $true;$prompt.MaxLength=3000
+    $chat.Controls.Add($prompt,0,2)
+    $chatBar=& $makeBar;$chat.Controls.Add($chatBar,0,3)
+    $send=& $makeButton 'ENVIAR' 110;$stop=& $makeButton 'DETENER' 110;$clear=& $makeButton 'BORRAR CHAT' 130;$setup=& $makeButton 'MODELOS' 110;$export=& $makeButton 'EXPORTAR' 110
+    $stop.Enabled=$false
+    foreach($b in @($send,$stop,$clear,$setup,$export)){$chatBar.Controls.Add($b)}
+    $aiStatus=& $makeLabel 'Local, sin navegador. Escribe una pregunta. El modelo puede equivocarse.'
+    $chat.Controls.Add($aiStatus,0,4)
+    $append={
+        param([string]$txt,[Drawing.Color]$color)
+        $log.SelectionStart=$log.TextLength;$log.SelectionLength=0;$log.SelectionColor=$color
+        $log.AppendText($txt);$log.SelectionColor=$soft;$log.ScrollToCaret()
+    }.GetNewClosure()
+    foreach($m in $ctx.Chat){
+        $role=if($m.role -eq 'user'){'TU'}else{'NEXUS AI'}
+        & $append ($role+' > '+$m.content+[Environment]::NewLine+[Environment]::NewLine) $soft
+    }
+    $finish={
+        param([bool]$ok,[string]$message)
+        if($ok -and $ctx.Reply.Trim()){
+            $ctx.Chat.Add(@{role='user';content=$ctx.Pending})
+            $ctx.Chat.Add(@{role='assistant';content=$ctx.Reply})
+            while($ctx.Chat.Count -gt 10){$ctx.Chat.RemoveAt(0)}
+        }
+        & $append ([Environment]::NewLine+[Environment]::NewLine) $soft
+        $ctx.Pending='';$ctx.Reply=''
+        $send.Enabled=$true;$stop.Enabled=$false;$clear.Enabled=$true;$setup.Enabled=$true;$export.Enabled=$true
+        $aiStatus.Text=$message
+    }.GetNewClosure()
+    $modelFn=(Get-Command Get-NexusAiModel -CommandType Function).ScriptBlock
+    $send.Add_Click({
+        if($ctx.Job){return}
+        $q=$prompt.Text.Trim()
+        if(!$q){return}
+        $aiStatus.Text='Buscando modelo local...';$aiStatus.Refresh()
+        try{$model=& $modelFn}catch{$model=$null}
+        if(!$model -or $model -notin $allowed){$aiStatus.Text='Modelo no disponible. Pulsa MODELOS para configurar Ollama.';return}
+        $ctx.Model=$model;$ctx.Pending=$q;$ctx.Reply='';$ctx.Started=Get-Date
+        $msgs=@(@{role='system';content='You are NEXUS AI, a helpful educational and creative assistant for all ages. Reply in the user language. Do not request private data or assist harmful or unauthorized computer activity. Never claim to control the PC. Write original age-appropriate fiction.'})+@($ctx.Chat.ToArray()|Select-Object -Last 8)+@(@{role='user';content=$q})
+        $payload=@{model=$model;messages=$msgs;stream=$true;options=@{num_ctx=4096;num_predict=1800};keep_alive='2m'}|ConvertTo-Json -Depth 8 -Compress
+        & $append ('TU > '+$q+[Environment]::NewLine+[Environment]::NewLine) $soft
+        & $append ('NEXUS AI > ') $lime
+        $prompt.Clear();$send.Enabled=$false;$stop.Enabled=$true;$clear.Enabled=$false;$setup.Enabled=$false;$export.Enabled=$false
+        try{
+            $ctx.Job=Start-Job -ArgumentList $payload -ScriptBlock {
+                param($json)
+                $res=$null;$reader=$null
+                try{
+                    $req=[Net.HttpWebRequest]::Create('http://127.0.0.1:11434/api/chat')
+                    $req.Method='POST';$req.ContentType='application/json';$req.Proxy=$null;$req.AllowAutoRedirect=$false;$req.Timeout=60000;$req.ReadWriteTimeout=120000
+                    $bytes=[Text.Encoding]::UTF8.GetBytes($json);$req.ContentLength=$bytes.Length
+                    $st=$req.GetRequestStream();try{$st.Write($bytes,0,$bytes.Length)}finally{$st.Dispose()}
+                    $res=$req.GetResponse();$reader=New-Object IO.StreamReader($res.GetResponseStream(),[Text.Encoding]::UTF8)
+                    while(!$reader.EndOfStream){
+                        $line=$reader.ReadLine()
+                        if(!$line){continue}
+                        $o=$line|ConvertFrom-Json
+                        if($o.error){throw 'Local model error'}
+                        if($o.message.content){[pscustomobject]@{Kind='chunk';Text=[string]$o.message.content}}
+                        if($o.done){
+                            $rate=$null
+                            if($o.eval_duration -gt 0){$rate=[math]::Round($o.eval_count/($o.eval_duration/1e9),1)}
+                            [pscustomobject]@{Kind='done';Tokens=$o.eval_count;Rate=$rate}
+                            return
+                        }
+                    }
+                    throw 'Stream ended early'
+                }catch{[pscustomobject]@{Kind='error';Text='Local generation interrupted. Check Ollama and model.'}}
+                finally{if($reader){$reader.Dispose()};if($res){$res.Dispose()}}
+            }
+            $aiStatus.Text=('Generando con '+$model+' ...')
+        }catch{& $finish $false 'No se pudo iniciar el proceso de IA.'}
+    }.GetNewClosure())
+    $stop.Add_Click({
+        if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue;$ctx.Job=$null}
+        & $finish $false 'Generacion detenida. El fragmento no se conserva en el contexto.'
+    }.GetNewClosure())
+    $clear.Add_Click({$ctx.Chat.Clear();$log.Clear();$aiStatus.Text='Conversacion borrada.'}.GetNewClosure())
+    $setup.Add_Click({& $choose 'aisetup'}.GetNewClosure())
+    $export.Add_Click({
+        if(!$log.Text.Trim() -or !$bookRoot){return}
+        if([Windows.Forms.MessageBox]::Show('Guardar la conversacion visible como TXT privado?','NEXUS', 'YesNo') -ne 'Yes'){return}
+        try{
+            $file=Join-Path $bookRoot ('chat-'+[guid]::NewGuid().ToString('N')+'.txt')
+            [IO.File]::WriteAllText($file,$log.Text,[Text.Encoding]::UTF8);$aiStatus.Text='Guardado: '+$file
+        }catch{$aiStatus.Text='No se pudo guardar.'}
+    }.GetNewClosure())
+    # PRIVATE BOOK STUDIO
+    $books=& $makeLayout 'books' @(48,50,45,-1,52,32)
+    $bh=& $makeLabel 'BOOK STUDIO  /  PRIVATE LIBRARY';$bh.Font=$headline;$bh.ForeColor=$lime;$books.Controls.Add($bh,0,0)
+    $bookList=New-Object Windows.Forms.ComboBox
+    $bookList.Dock='Fill';$bookList.DropDownStyle='DropDownList';$bookList.BackColor=$inputColor;$bookList.ForeColor=$soft
+    $books.Controls.Add($bookList,0,1)
+    $title=& $makeText;$title.MaxLength=100;$books.Controls.Add($title,0,2)
+    $body=& $makeText $true;$body.MaxLength=200000;$books.Controls.Add($body,0,3)
+    $bookBar=& $makeBar;$books.Controls.Add($bookBar,0,4)
+    $newBook=& $makeButton 'NUEVO' 95;$saveBook=& $makeButton 'GUARDAR' 110;$loadBook=& $makeButton 'CARGAR' 100;$readBook=& $makeButton 'LEER EN NEXUS' 145;$forge=& $makeButton 'BOOK FORGE' 125
+    foreach($b in @($newBook,$saveBook,$loadBook,$readBook,$forge)){$bookBar.Controls.Add($b)}
+    $bookStatus=& $makeLabel 'Borradores locales. Selecciona un libro y pulsa Cargar, o crea uno nuevo.'
+    $books.Controls.Add($bookStatus,0,5)
+    $reloadBooks={
+        $ctx.Books=@()
+        $bookList.Items.Clear()
+        if(!$bookRoot){return}
+        foreach($file in @(Get-ChildItem -LiteralPath $bookRoot -Filter 'B*.json' -File -ErrorAction SilentlyContinue)){
+            if($file.Name -notmatch '^B[a-f0-9]{32}\.json$' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+            try{
+                $b=Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8|ConvertFrom-Json
+                if($b.Id -eq $file.BaseName -and $b.Title -and $b.Body){$ctx.Books+=@($b);[void]$bookList.Items.Add($b.Title+'  /  '+$b.Id)}
+            }catch{}
+        }
+    }.GetNewClosure()
+    $discard={
+        if(!$ctx.BookDirty){return $true}
+        return ([Windows.Forms.MessageBox]::Show('Descartar cambios del libro no guardados?','NEXUS','YesNo') -eq 'Yes')
+    }.GetNewClosure()
+    $title.Add_TextChanged({if(!$ctx.Loading){$ctx.BookDirty=$true}}.GetNewClosure())
+    $body.Add_TextChanged({if(!$ctx.Loading){$ctx.BookDirty=$true};$bookStatus.Text=($body.TextLength.ToString()+' caracteres / max. 200000')}.GetNewClosure())
+    $newBook.Add_Click({
+        if(!(& $discard)){return}
+        $ctx.Loading=$true;$ctx.BookId='';$title.Clear();$body.Clear();$bookList.SelectedIndex=-1;$ctx.Loading=$false;$ctx.BookDirty=$false
+        $bookStatus.Text='Nuevo borrador. Introduce titulo y contenido.'
+    }.GetNewClosure())
+    $loadBook.Add_Click({
+        if($bookList.SelectedIndex -lt 0 -or !(& $discard)){return}
+        $b=$ctx.Books[$bookList.SelectedIndex];$ctx.Loading=$true;$ctx.BookId=$b.Id;$title.Text=$b.Title;$body.Text=$b.Body;$ctx.Loading=$false;$ctx.BookDirty=$false
+        $bookStatus.Text='Cargado: '+$b.Id
+    }.GetNewClosure())
+    $saveBook.Add_Click({
+        if(!$title.Text.Trim() -or !$body.Text.Trim() -or !$bookRoot){$bookStatus.Text='Introduce titulo y contenido.';return}
+        try{
+            $id=$ctx.BookId
+            if(!$id){$id='B'+[guid]::NewGuid().ToString('N')}
+            if($id -notmatch '^B[a-f0-9]{32}$'){throw 'Invalid book id'}
+            $file=Join-Path $bookRoot ($id+'.json')
+            if((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid path'}
+            $old=$ctx.Books|Where-Object Id -eq $id|Select-Object -First 1
+            $kind=if($old){$old.Kind}else{'book'};$genre=if($old){$old.Genre}else{'Otros'}
+            if($kind -eq 'short' -and $body.TextLength -gt 1500){$bookStatus.Text='El short admite 1500 caracteres.';return}
+            $b=[pscustomobject]@{Id=$id;Title=$title.Text.Trim();Body=$body.Text;Kind=$kind;Genre=$genre;Date=(Get-Date -Format yyyy-MM-dd);Author='Private local draft';Status='local'}
+            $b|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $file -Encoding UTF8
+            $ctx.BookId=$id;$ctx.BookDirty=$false;& $reloadBooks
+            $bookStatus.Text='Guardado: '+$id
+        }catch{$bookStatus.Text='No se pudo guardar el borrador.'}
+    }.GetNewClosure())
+    $readBook.Add_Click({if($ctx.BookId){& $choose ('read '+$ctx.BookId)}else{$bookStatus.Text='Guarda el borrador primero.'}}.GetNewClosure())
+    $forge.Add_Click({& $choose 'bookforge'}.GetNewClosure())
+    if(!$Test){& $reloadBooks}
+    # SHARED EDITORIAL FEED (explicitly read-only, cached from GitHub)
+    $feed=& $makeLayout 'feed' @(48,54,48,-1,56,35)
+    $fh=& $makeLabel 'DISCOVER  /  CATALOGO COMPARTIDO';$fh.Font=$headline;$fh.ForeColor=$lime;$feed.Controls.Add($fh,0,0)
+    $feedBar=& $makeBar;$feed.Controls.Add($feedBar,0,1)
+    $refreshFeed=& $makeButton 'CARGAR CATALOGO' 180;$filterFeed=New-Object Windows.Forms.ComboBox;$filterFeed.Width=180;$filterFeed.DropDownStyle='DropDownList'
+    foreach($item in @('Todo','Shorts','Libros')){[void]$filterFeed.Items.Add($item)};$filterFeed.SelectedIndex=0
+    $feedBar.Controls.Add($refreshFeed);$feedBar.Controls.Add($filterFeed)
+    $feedTitle=& $makeLabel 'No se ha cargado el catalogo.';$feedTitle.ForeColor=$lime;$feedTitle.Font=$headline;$feed.Controls.Add($feedTitle,0,2)
+    $feedText=& $makeText $true;$feedText.ReadOnly=$true;$feed.Controls.Add($feedText,0,3)
+    $feedNav=& $makeBar;$feed.Controls.Add($feedNav,0,4)
+    $prev=& $makeButton 'ANTERIOR' 110;$next=& $makeButton 'SIGUIENTE' 110;$like=& $makeButton 'ME GUSTA' 120;$fav=& $makeButton 'FAVORITO' 120
+    foreach($b in @($prev,$next,$like,$fav)){$feedNav.Controls.Add($b)}
+    $feedStatus=& $makeLabel 'Catalogo editorial global, reacciones locales; no se suben datos.'
+    $feed.Controls.Add($feedStatus,0,5)
+    $feedState=[pscustomobject]@{All=@();Items=@();Index=0;Prefs=$prefs}
+    $renderFeed={
+        if(!$feedState.Items.Count){$feedTitle.Text='Sin resultados';$feedText.Clear();$prev.Enabled=$false;$next.Enabled=$false;$like.Enabled=$false;$fav.Enabled=$false;return}
+        $p=$feedState.Items[$feedState.Index]
+        $feedTitle.Text=$p.Title;$feedText.Text=$p.Body
+        $feedStatus.Text=($p.Id+' / '+$p.Genre+' / '+$p.Date+' / '+($feedState.Index+1)+' de '+$feedState.Items.Count)
+        $prev.Enabled=$feedState.Index -gt 0;$next.Enabled=$feedState.Index -lt $feedState.Items.Count-1
+        $like.Enabled=$true;$fav.Enabled=$true
+        $like.Text=if($p.Id -in @($feedState.Prefs.Likes)){'QUITAR LIKE'}else{'ME GUSTA'}
+        $fav.Text=if($p.Id -in @($feedState.Prefs.Saved)){'QUITAR FAVORITO'}else{'FAVORITO'}
+    }.GetNewClosure()
+    $rebuildFeed={
+        $subset=@($feedState.All)
+        if($filterFeed.SelectedIndex -eq 1){$subset=@($subset|Where-Object Kind -eq 'short')}
+        if($filterFeed.SelectedIndex -eq 2){$subset=@($subset|Where-Object Kind -eq 'book')}
+        $feedState.Items=$subset;$feedState.Index=0;& $renderFeed
+    }.GetNewClosure()
+    $getCatalog=(Get-Command Get-NexusGlobalCatalog -CommandType Function).ScriptBlock
+    $rank=(Get-Command Get-NexusRankedFeed -CommandType Function).ScriptBlock
+    $savePrefs=(Get-Command Save-NexusUniversePrefs -CommandType Function).ScriptBlock
+    $refreshFeed.Add_Click({
+        $refreshFeed.Enabled=$false;$feedTitle.Text='Cargando...';$feedTitle.Refresh()
+        try{$feedState.All=@(& $rank @(& $getCatalog) $feedState.Prefs);& $rebuildFeed}catch{$feedTitle.Text='Catalogo no disponible.'}
+        finally{$refreshFeed.Enabled=$true}
+    }.GetNewClosure())
+    $filterFeed.Add_SelectedIndexChanged($rebuildFeed)
+    $prev.Add_Click({if($feedState.Index -gt 0){$feedState.Index--;& $renderFeed}}.GetNewClosure())
+    $next.Add_Click({if($feedState.Index -lt $feedState.Items.Count-1){$feedState.Index++;& $renderFeed}}.GetNewClosure())
+    $react={
+        param($k)
+        if(!$feedState.Items.Count -or !$feedState.Prefs){return}
+        $id=$feedState.Items[$feedState.Index].Id
+        $old=@($feedState.Prefs.$k)
+        if($id -in $old){$feedState.Prefs.$k=@($old|Where-Object {$_ -ne $id})}else{$feedState.Prefs.$k=@($old+$id)}
+        try{& $savePrefs $feedState.Prefs;& $renderFeed}catch{$feedState.Prefs.$k=$old;$feedStatus.Text='No se pudo guardar la preferencia.'}
+    }.GetNewClosure()
+    $like.Add_Click({& $react 'Likes'}.GetNewClosure());$fav.Add_Click({& $react 'Saved'}.GetNewClosure())
+    & $renderFeed
+    # COMMAND LAB: filter existing full catalog, no arbitrary code evaluation.
+    $toolsPage=& $makeLayout 'tools' @(48,46,-1,62,54)
+    $th=& $makeLabel 'COMMAND LAB  /  BUSCADOR';$th.Font=$headline;$th.ForeColor=$lime;$toolsPage.Controls.Add($th,0,0)
+    $search=& $makeText;$toolsPage.Controls.Add($search,0,1)
+    $list=New-Object Windows.Forms.ListBox
+    $list.Dock='Fill';$list.BackColor=$inputColor;$list.ForeColor=$soft;$list.Font=$mono;$toolsPage.Controls.Add($list,0,2)
+    $detail=& $makeLabel 'Busca por nombre, categoria o descripcion.'
+    $toolsPage.Controls.Add($detail,0,3)
+    $toolBar=& $makeBar;$toolsPage.Controls.Add($toolBar,0,4)
+    $launch=& $makeButton 'ABRIR COMANDO' 190;$toolBar.Controls.Add($launch)
+    $toolState=[pscustomobject]@{Matches=@()}
+    $filter={
+        $q=$search.Text.Trim()
+        $toolState.Matches=@($rows|Where-Object {!$q -or ($_.Name+' '+$_.Category+' '+$_.EN+' '+$_.ES).IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0})
+        $list.BeginUpdate();try{$list.Items.Clear();foreach($r in $toolState.Matches){[void]$list.Items.Add(('{0,-24} {1,-16} {2}' -f $r.Name,$r.Category,$r.ES))}}finally{$list.EndUpdate()}
+        $detail.Text=$toolState.Matches.Count.ToString()+' resultados'
+    }.GetNewClosure()
+    $search.Add_TextChanged($filter)
+    $list.Add_SelectedIndexChanged({if($list.SelectedIndex -ge 0){$detail.Text=$toolState.Matches[$list.SelectedIndex].ES+[Environment]::NewLine+$toolState.Matches[$list.SelectedIndex].EN}}.GetNewClosure())
+    $launchTool={
+        if($list.SelectedIndex -ge 0){
+            $name=$toolState.Matches[$list.SelectedIndex].Name
+            if([Windows.Forms.MessageBox]::Show(('Abrir '+$name+' en la terminal?'),'NEXUS','YesNo') -eq 'Yes'){& $choose $name}
+        }
+    }.GetNewClosure()
+    $launch.Add_Click($launchTool);$list.Add_DoubleClick($launchTool);& $filter
+    # WORKSPACE NOTES: local scratchpad, explicit save.
+    $notes=& $makeLayout 'notes' @(48,-1,55,34)
+    $nh=& $makeLabel 'WORKSPACE  /  NOTAS PRIVADAS';$nh.Font=$headline;$nh.ForeColor=$lime;$notes.Controls.Add($nh,0,0)
+    $note=& $makeText $true;$note.MaxLength=100000;$notes.Controls.Add($note,0,1)
+    if($notePath -and (Test-Path -LiteralPath $notePath -PathType Leaf)){try{if(!((Get-Item -LiteralPath $notePath).Attributes -band [IO.FileAttributes]::ReparsePoint)){$note.Text=Get-Content -LiteralPath $notePath -Raw -Encoding UTF8}}catch{}}
+    $noteBar=& $makeBar;$notes.Controls.Add($noteBar,0,2)
+    $noteSave=& $makeButton 'GUARDAR NOTAS' 170;$noteBar.Controls.Add($noteSave)
+    $noteStatus=& $makeLabel 'Solo en este equipo. Guardado manual.';$notes.Controls.Add($noteStatus,0,3)
+    $note.Add_TextChanged({$ctx.NotesDirty=$true;$noteStatus.Text='Cambios sin guardar.'}.GetNewClosure())
+    $noteSave.Add_Click({
+        if(!$notePath){return}
+        try{
+            if((Test-Path -LiteralPath $notePath) -and ((Get-Item -LiteralPath $notePath).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid notes path'}
+            [IO.File]::WriteAllText($notePath,$note.Text,[Text.Encoding]::UTF8);$ctx.NotesDirty=$false;$noteStatus.Text='Notas guardadas localmente.'
+        }catch{$noteStatus.Text='No se pudo guardar.'}
+    }.GetNewClosure())
+    # One UI timer: only reads results of the local AI job and updates a clock.
+    $timer=New-Object Windows.Forms.Timer;$timer.Interval=120
+    $timer.Add_Tick({
+        $ctx.Ticks++
+        if($ctx.Ticks%8 -eq 0){$footer.Text=('NEXUS '+$ver+'   /   '+$count+' COMMANDS   /   '+(Get-Date -Format 'HH:mm:ss')+'   /   LOCAL WORKSPACE   /   ESC: TERMINAL')}
+        if(!$ctx.Job){return}
+        try{
+            $done=$false;$ok=$false;$msg=''
+            foreach($part in @(Receive-Job $ctx.Job -ErrorAction SilentlyContinue)){
+                if($part.Kind -eq 'chunk'){
+                    $t=[string]$part.Text
+                    if($ctx.Reply.Length+$t.Length -le 40000){$ctx.Reply+=$t;& $append $t $soft}
+                }elseif($part.Kind -eq 'done'){
+                    $done=$true;$ok=$true;$msg='Generacion completada'
+                    if($null -ne $part.Tokens){$msg+=' | '+$part.Tokens+' tokens'}
+                    if($null -ne $part.Rate){$msg+=' | '+$part.Rate+' tokens/s'}
+                }elseif($part.Kind -eq 'error'){$done=$true;$msg=[string]$part.Text}
+            }
+            if($done -or $ctx.Job.State -in @('Completed','Failed','Stopped')){
+                Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue;$ctx.Job=$null
+                if(!$msg){$msg='Generacion interrumpida.'}
+                & $finish $ok $msg
+            }elseif(((Get-Date)-$ctx.Started).TotalSeconds -gt 300){
+                Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue;$ctx.Job=$null
+                & $finish $false 'Tiempo limite local alcanzado.'
+            }
+        }catch{
+            if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue;$ctx.Job=$null}
+            & $finish $false 'Error de generacion local.'
+        }
+    }.GetNewClosure())
+    $f.Add_FormClosing({
+        param($sender,$event)
+        if(($ctx.BookDirty -or $ctx.NotesDirty) -and [Windows.Forms.MessageBox]::Show('Hay cambios locales sin guardar. Salir sin guardarlos?','NEXUS','YesNo') -ne 'Yes'){
+            $event.Cancel=$true;$ctx.Selected='';return
+        }
+        if($ctx.Job -and [Windows.Forms.MessageBox]::Show('Detener la generacion y salir?','NEXUS','YesNo') -ne 'Yes'){$event.Cancel=$true;$ctx.Selected=''}
+    }.GetNewClosure())
+    $f.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::Escape){$f.Close()}}.GetNewClosure())
+    if(!$ctx.Pages.ContainsKey($initial)){$initial='home'}
+    & $go $initial
+    $footer.Text=('NEXUS '+$ver+' / '+$count+' COMMANDS / LOCAL WORKSPACE')
+    try{
+        if($Test){
+            $f.CreateControl()
+            foreach($p in $ctx.Pages.Values){$p.CreateControl();$p.PerformLayout()}
+            if($ctx.Pages.Count -ne 6 -or $ctx.Nav.Count -ne 6 -or $toolState.Matches.Count -ne $count){throw 'Workspace UI construction failed'}
+            Write-Host '[OK] Infinity workspace constructed: six pages, full catalog'
+        }else{
+            $timer.Start();[void]$f.ShowDialog()
+            $script:aiHistory.Clear();foreach($m in $ctx.Chat){$script:aiHistory.Add($m)}
+            if($ctx.Selected){$script:queuedCommand=$ctx.Selected}
+        }
+    }finally{
+        $timer.Stop()
+        if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue}
+        $timer.Dispose();$f.Dispose();$font.Dispose();$headline.Dispose();$mono.Dispose()
+    }
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -2685,7 +3133,7 @@ function Read-Nexus {
                 Update-NexusDashboard
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
-                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | F4 PANEL | F5 MISSION | F6 AI | F7 SEARCH' 'Gray'
+                Write-At 0 11 'F1 HELP | F2 AUTO | F5 MISSION | F6 AI | F7 SEARCH | F8 DESKTOP | F9 AI STUDIO' 'Gray'
                 $promptRow=12
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
@@ -2711,6 +3159,8 @@ function Read-Nexus {
                     'F5' {return 'mission'}
                     'F6' {return 'ai'}
                     'F7' {return 'palette'}
+                    'F8' {return 'desktop'}
+                    'F9' {return 'aistudio'}
                     'Tab' {
                         if($buffer -and $buffer -notmatch '\s'){
                             $suggest=@($script:catalog|Where-Object {$_.Name.StartsWith($buffer,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1)
@@ -2774,6 +3224,7 @@ function Invoke-Calc($argText){
     switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
 }
 if($env:NEXUS_MODE -eq '--selftest'){Invoke-NexusSelfTest;return}
+if($env:NEXUS_MODE -eq '--uitest'){Show-NexusDesktop 'home' -Test;return}
 $oldFg=$Host.UI.RawUI.ForegroundColor
 $oldBg=$Host.UI.RawUI.BackgroundColor
 $oldTitle=$Host.UI.RawUI.WindowTitle
@@ -2781,7 +3232,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 654 -or $script:lookup.Count -ne 654){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 659 -or $script:lookup.Count -ne 659){throw 'Catalog integrity error'}
     $script:queuedCommand=''
     Start-NexusBoot
     while($true){
