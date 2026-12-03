@@ -35,6 +35,27 @@ class UniverseTests(unittest.TestCase):
         submit(moderator,"/moderation/"+str(pid),dict(action="remove"))
         self.assertEqual(reader.get("/read/"+str(pid)).status_code,404)
         self.assertNotIn(b"Original test story",author.get("/saved").data)
+    def test_privacy_and_reader(self):
+        author=app.test_client(); reader=app.test_client(); moderator=app.test_client()
+        for c,alias in ((author,"privacy_writer"),(reader,"privacy_reader")):
+            submit(c,"/signup",dict(alias=alias,password="test-only-privacy-password",invite="test-invite",rules="yes"))
+        submit(author,"/write",dict(title="Long sample",body="A harmless paragraph. "*200,genre="Aventura",kind="book",original="yes"))
+        with conn() as d: pid=d.execute("SELECT id FROM posts WHERE title='Long sample'").fetchone()[0]
+        submit(moderator,"/login",dict(alias="reviewer",password="test-only-reviewer-password"))
+        submit(moderator,"/moderation/"+str(pid),dict(action="approve"))
+        self.assertEqual(submit(reader,"/bookmark/"+str(pid),dict(page="1")).status_code,302)
+        self.assertIn(b"2 /",reader.get("/read/"+str(pid)).data)
+        self.assertEqual(reader.get("/download/"+str(pid)).status_code,200)
+        submit(reader,"/follow/"+str(pid),{})
+        self.assertIn(b"Long sample",reader.get("/feed?kind=following").data)
+        submit(reader,"/reaction/"+str(pid),dict(kind="like"))
+        self.assertIn(b"Long sample",reader.get("/feed?kind=trending").data)
+        self.assertEqual(submit(reader,"/withdraw/"+str(pid),dict(confirm="yes")).status_code,404)
+        self.assertEqual(submit(reader,"/delete-account",dict(confirm="BORRAR",password="wrong")).status_code,403)
+        self.assertEqual(submit(reader,"/delete-account",dict(confirm="BORRAR",password="test-only-privacy-password")).status_code,302)
+        self.assertEqual(reader.get("/saved").status_code,302)
+        self.assertEqual(submit(author,"/withdraw/"+str(pid),dict(confirm="yes")).status_code,302)
+        self.assertEqual(reader.get("/read/"+str(pid)).status_code,404)
     def test_video(self):
         author=app.test_client(); moderator=app.test_client(); visitor=app.test_client()
         submit(author,"/signup",dict(alias="video_test",password="test-only-video-password",invite="test-invite",rules="yes"))
