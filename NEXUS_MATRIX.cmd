@@ -3799,6 +3799,12 @@ function Invoke-Calc($argText){
     $op=$Matches[2];$b=[double]::Parse($Matches[3],[Globalization.CultureInfo]::InvariantCulture)
     switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
 }
+if($env:NEXUS_MODE -eq '--cloudtest'){
+    $items=@(Get-NexusCloudFeed)
+    if(!($items|Where-Object {$_.Title -eq 'Bienvenido a NEXUS Universe' -and $_.Status -eq 'online'})){throw 'Live public cloud feed did not return editorial welcome'}
+    Write-Host '[PASS] Live public Supabase feed retrieved via Nexus Windows client'
+    return
+}
 if($env:NEXUS_MODE -eq '--selftest'){Invoke-NexusSelfTest;return}
 if($env:NEXUS_MODE -eq '--uitest'){Show-NexusDesktop 'home' -Test;Show-NexusUploadCenter -Test;return}
 $oldFg=$Host.UI.RawUI.ForegroundColor
