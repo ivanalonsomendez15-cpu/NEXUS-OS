@@ -175,6 +175,9 @@ Add-Command 'aiask' 'Ask one question inside Nexus using local AI' 'Preguntar de
 Add-Command 'aiexplain' 'Ask local AI to explain measured resource sample' 'Pedir a IA local explicar muestra medida de recursos' 'Universe' { Show-NexusAiExplain }
 Add-Command 'aistory' 'Generate first chapter and save private book draft' 'Generar primer capitulo y guardar borrador privado' 'Universe' { Show-NexusAiStory }
 Add-Command 'focus' 'Run a local focus countdown with cancel option' 'Ejecutar temporizador local con opcion de cancelar' 'Core' { Show-NexusFocus }
+Add-Command 'bookforge' 'Generate a reviewed multi-chapter private book with local AI' 'Generar libro privado de varios capitulos revisados con IA local' 'Universe' { Show-NexusBookForge }
+Add-Command 'aiexport' 'Save current local AI chat as a private text file' 'Guardar chat IA local actual como texto privado' 'Universe' { Show-NexusAiTranscript }
+Add-Command 'sessionstats' 'Summarize recognized command use in this session' 'Resumir uso de comandos reconocidos en esta sesion' 'Core' { Show-NexusSessionStats }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1586,7 +1589,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=651
+    $expected=654
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1595,6 +1598,8 @@ function Invoke-NexusSelfTest {
         Gauge=((Format-NexusGauge 'CPU' 50 10) -match '#####\.\.\.\.\.')
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
+        Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        LikesRank=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@();Likes=@('A')})))[0].Id -eq 'A')
         FeedOrder=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@('Ciencia')})))[0].Id -eq 'A')
     }
     foreach($key in $checks.Keys){Write-Host ('['+$(if($checks[$key]){'PASS'}else{'FAIL'})+'] '+$key)}
@@ -1821,7 +1826,12 @@ function Get-NexusGlobalCatalog([switch]$Refresh){
 function Get-NexusRankedFeed($items,$prefs){
     $items=@($items)
     if($prefs.Personalize){
-        return @($items|Sort-Object @{Expression={if($_.Genre -in $prefs.Genres){1}else{0}};Descending=$true},@{Expression={$_.Date};Descending=$true},Id)
+        $weights=@{}
+        foreach($p in $items){
+            if(!$weights.ContainsKey([string]$p.Genre)){$weights[[string]$p.Genre]=0}
+            if($p.Id -in @($prefs.Likes)){$weights[[string]$p.Genre]+=1}
+        }
+        return @($items|Sort-Object @{Expression={4*[int]($_.Genre -in $prefs.Genres)+[math]::Min(3,$weights[[string]$_.Genre])};Descending=$true},@{Expression={$_.Date};Descending=$true},Id)
     }
     return @($items|Sort-Object @{Expression={$_.Date};Descending=$true},Id)
 }
@@ -2447,7 +2457,7 @@ function Show-NexusPalette {
     $f.BackColor=[Drawing.Color]::FromArgb(6,23,13);$f.ForeColor=[Drawing.Color]::PaleGreen;$f.Font=New-Object Drawing.Font('Consolas',11)
     $q=New-Object Windows.Forms.TextBox;$q.Dock='Top'
     $list=New-Object Windows.Forms.ListBox;$list.Dock='Fill';$list.BackColor=$f.BackColor;$list.ForeColor=$f.ForeColor
-    $info=New-Object Windows.Forms.Label;$info.Dock='Bottom';$info.Height=65;$info.Text='Search commands; double-click to copy name. / Busca; doble clic para copiar nombre.'
+    $info=New-Object Windows.Forms.Label;$info.Dock='Bottom';$info.Height=65;$info.Text='Search commands; double-click to select. / Busca; doble clic para seleccionar.'
     $f.Controls.Add($list);$f.Controls.Add($q);$f.Controls.Add($info)
     $rows=@($script:catalog|Sort-Object Name)
     $ctx=[pscustomobject]@{Matches=@();Selected=''}
@@ -2462,7 +2472,7 @@ function Show-NexusPalette {
     $list.Add_DoubleClick({if($list.SelectedIndex -ge 0){$ctx.Selected=$ctx.Matches[$list.SelectedIndex].Name;$f.Close()}}.GetNewClosure())
     & $refresh
     try{[void]$f.ShowDialog()}finally{$f.Dispose()}
-    if($ctx.Selected){Paint ('Selected / Elegido: '+$ctx.Selected);Paint 'Enter the command in NEXUS to run it. / Escribe el comando en NEXUS para ejecutarlo.'}
+    if($ctx.Selected){Paint ('Selected / Elegido: '+$ctx.Selected);if(Confirm-Nexus 'Open selected command? / Abrir comando seleccionado?'){$script:queuedCommand=$ctx.Selected}}
 }
 function Save-NexusTelemetry {
     $answer=Read-Host 'Number of samples / Numero de muestras (2-30, default 10)'
@@ -2554,6 +2564,49 @@ function Show-NexusFocus {
     if($script:sound){try{[Console]::Beep(880,120);[Console]::Beep(1175,180)}catch{}}
 }
 
+
+function Show-NexusBookForge {
+    if(!(Get-NexusAiModel)){Show-NexusAiStatus;return}
+    $title=(Read-Host 'Book title / Titulo del libro').Trim()
+    if(!$title -or $title.Length -gt 100){return}
+    $premise=Read-Host 'Plot and characters / Argumento y personajes'
+    if(!$premise -or $premise.Length -gt 2000){return}
+    Paint ($script:universeGenres -join ' | ')
+    $genre=Read-Host 'Genre / Genero';if($genre -notin $script:universeGenres){$genre='Otros'}
+    $n=Read-Host 'Number of chapters / Numero de capitulos (1-8)'
+    if($n -notmatch '^[1-8]$'){return}
+    if(!(Confirm-Nexus 'Generate chapters locally, saving each accepted chapter? / Generar capitulos localmente y guardar cada capitulo aceptado?')){return}
+    $outline=Invoke-NexusAiText @(@{role='user';content=('Plan an original Spanish book for all ages in '+$n+' chapters. Keep the outline concise, each chapter distinct. Title: '+$title+'; plot: '+$premise)}) 650
+    Write-Host $outline
+    if(!(Confirm-Nexus 'Use this outline? / Usar este esquema?')){return}
+    $book=[pscustomobject]@{Id=('B'+[guid]::NewGuid().ToString('N'));Title=$title;Genre=$genre;Kind='book';Body='';Date=(Get-Date -Format yyyy-MM-dd);Author='Private local draft';Status='local'}
+    for($i=1;$i -le [int]$n;$i++){
+        Paint ('BOOK FORGE // CAPITULO '+$i+'/'+$n)
+        $tail=$book.Body.Substring([math]::Max(0,$book.Body.Length-1400))
+        $prompt='Write chapter '+$i+' of '+$n+' in Spanish as original age-appropriate fiction, in coherent prose. Do not repeat earlier chapters. Title: '+$title+'; plot: '+$premise+'; outline: '+$outline+'; previous excerpt: '+$tail
+        try{$body=Invoke-NexusAiText @(@{role='user';content=$prompt}) 1200}catch{Paint ('Generation stopped / Generacion detenida: '+$_.Exception.Message) Yellow;break}
+        Write-Host $body
+        if(!(Confirm-Nexus 'Accept and save this chapter? No stops generation / Aceptar y guardar este capitulo? No detiene la generacion.')){break}
+        $book.Body=($book.Body+[Environment]::NewLine+[Environment]::NewLine+'Capitulo '+$i+[Environment]::NewLine+$body).Trim()
+        Save-NexusBook $book
+        Paint ('Saved / Guardado: '+$book.Id)
+    }
+    if($book.Body){Paint ('Read / Leer: read '+$book.Id);Paint ('Edit / Editar: bookedit '+$book.Id)}
+}
+function Show-NexusAiTranscript {
+    if(!$script:aiHistory.Count){Paint 'No active conversation / No hay conversacion activa';return}
+    if(!(Confirm-Nexus 'Export current chat locally? It may contain private information / Exportar chat localmente? Puede contener informacion privada.')){return}
+    $file=Join-Path (Get-NexusUniverseDir) ('chat-'+[guid]::NewGuid().ToString('N')+'.txt')
+    $lines=foreach($m in $script:aiHistory){$m.role.ToUpperInvariant()+': '+$m.content+[Environment]::NewLine}
+    Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+    Paint ('Saved / Guardado: '+$file)
+}
+function Show-NexusSessionStats {
+    $items=@($script:history|ForEach-Object {($_ -split '\s+',2)[0].ToLowerInvariant()}|Where-Object {$script:lookup.ContainsKey($_)})
+    Paint ('Recognized commands this session / Comandos reconocidos en esta sesion: '+$items.Count)
+    $items|Group-Object|Sort-Object Count -Descending|Select-Object -First 12 Count,Name|Format-Table -AutoSize
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -2632,7 +2685,7 @@ function Read-Nexus {
                 Update-NexusDashboard
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
-                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | F4 PANEL | F5 MISSION | F6 AI' 'Gray'
+                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | F4 PANEL | F5 MISSION | F6 AI | F7 SEARCH' 'Gray'
                 $promptRow=12
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
@@ -2728,7 +2781,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 651 -or $script:lookup.Count -ne 651){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 654 -or $script:lookup.Count -ne 654){throw 'Catalog integrity error'}
     $script:queuedCommand=''
     Start-NexusBoot
     while($true){
