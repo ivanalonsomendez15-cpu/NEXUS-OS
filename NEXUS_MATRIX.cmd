@@ -2723,14 +2723,14 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         if(!$f.IsDisposed -and $f.Visible){$ctx.Selected=''}
     }.GetNewClosure()
     # HOME
-    $home=& $makeLayout 'home' @(58,70,72,-1)
-    $h=& $makeLabel 'INFINITY WORKSPACE';$h.Font=$headline;$h.ForeColor=$lime;$home.Controls.Add($h,0,0)
+    $homePage=& $makeLayout 'home' @(58,70,72,-1)
+    $h=& $makeLabel 'INFINITY WORKSPACE';$h.Font=$headline;$h.ForeColor=$lime;$homePage.Controls.Add($h,0,0)
     $sub=& $makeLabel ('V'+$ver+' / '+$count+' comandos. Centro local de aplicaciones, IA y diagnostico. No es un sistema operativo independiente.')
-    $home.Controls.Add($sub,0,1)
+    $homePage.Controls.Add($sub,0,1)
     $status=& $makeLabel 'Recursos del equipo: pulsa Actualizar para obtener una muestra real.'
-    $home.Controls.Add($status,0,2)
+    $homePage.Controls.Add($status,0,2)
     $cards=& $makeBar
-    $home.Controls.Add($cards,0,3)
+    $homePage.Controls.Add($cards,0,3)
     foreach($e in ([ordered]@{'MISSION CONTROL'='mission';'PC DOCTOR'='auto';'WI-FI DOCTOR'='wdoctor';'GPU TELEMETRY'='gpuinfo';'BOOK FORGE'='bookforge';'LOCAL AI SETUP'='aisetup';'GLOBAL CATALOG'='global';'MATRIX RAIN'='matrix';'INTEGRITY TEST'='selftest'}).GetEnumerator()){
         $b=& $makeButton $e.Key 188;$b.Height=72;$b.Tag=$e.Value
         $b.Add_Click({param($sender,$event)& $choose ([string]$sender.Tag)}.GetNewClosure())
