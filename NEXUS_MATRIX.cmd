@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.0'
+$script:version='4.1'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -147,6 +147,20 @@ Add-Command 'video' 'Open an explicitly selected local video in Windows' 'Abrir 
 Add-Command 'exitfeed' 'Clear current feed navigation state' 'Limpiar estado de navegacion del catalogo' 'Universe' { $script:universeQueue=@();$script:universeIndex=0;Paint 'Feed closed / Catalogo cerrado' }
 Add-Command 'upload' 'Import original local TXT as a private draft without upload' 'Importar TXT original como borrador privado sin subirlo' 'Universe' { Import-NexusLocalText }
 Add-Command 'bookedit' 'Open native graphical editor for a private book' 'Abrir editor grafico nativo para libro privado' 'Universe' { Edit-NexusLocalBook $argText }
+Add-Command 'global' 'Open configured hosted community' 'Abrir comunidad alojada configurada' 'Universe' { Open-NexusCommunity }
+Add-Command 'globalsetup' 'Configure and validate trusted hosted HTTPS origin' 'Configurar y validar origen HTTPS alojado de confianza' 'Universe' { Set-NexusCommunityUrl }
+Add-Command 'globalstatus' 'Check actual hosted community service status' 'Comprobar estado real de comunidad alojada' 'Universe' { Show-NexusCommunityStatus }
+Add-Command 'globalvideos' 'Open shared moderated video feed' 'Abrir catalogo compartido de videos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=video' }
+Add-Command 'globalbooks' 'Open shared moderated book catalog' 'Abrir biblioteca compartida moderada' 'Universe' { Open-NexusCommunity '/feed?kind=book' }
+Add-Command 'globalshorts' 'Open shared moderated short-text feed' 'Abrir textos cortos compartidos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=short' }
+Add-Command 'globalpost' 'Open authenticated submission page' 'Abrir pagina autenticada de envio' 'Universe' { Open-NexusCommunity '/write' }
+Add-Command 'globallogin' 'Open account sign-in page' 'Abrir pagina de inicio de sesion' 'Universe' { Open-NexusCommunity '/login' }
+Add-Command 'globalsignup' 'Open invitation-based account registration' 'Abrir registro de cuenta por invitacion' 'Universe' { Open-NexusCommunity '/signup' }
+Add-Command 'globalai' 'Open optional server-side AI assistant' 'Abrir asistente IA opcional del servidor' 'Universe' { Open-NexusCommunity '/ai' }
+Add-Command 'globalprivacy' 'Open account privacy and recommendations' 'Abrir privacidad y recomendaciones de cuenta' 'Universe' { Open-NexusCommunity '/privacy' }
+Add-Command 'globalfavorites' 'Open account-scoped favorites' 'Abrir favoritos asociados a la cuenta' 'Universe' { Open-NexusCommunity '/saved' }
+Add-Command 'globalmoderate' 'Open role-protected moderation queue' 'Abrir cola de moderacion protegida por rol' 'Universe' { Open-NexusCommunity '/moderation' }
+Add-Command 'globalmine' 'Open submission status for signed-in account' 'Abrir estado de envios de cuenta autenticada' 'Universe' { Open-NexusCommunity '/mine' }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1558,7 +1572,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=623
+    $expected=637
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1798,9 +1812,11 @@ function Get-NexusRankedFeed($items,$prefs){
     return @($items|Sort-Object @{Expression={$_.Date};Descending=$true},Id)
 }
 function Show-NexusUniverse {
-    Paint 'N E X U S  //  U N I V E R S E  4.0'
+    Paint ('N E X U S  //  U N I V E R S E  '+$script:version)
     Paint 'ai | aibook | write | bookedit | chapter | read | books | feed | shorts | search | next | prev | like | save | privacy'
-    Paint 'Shared editorial catalog + local drafts. No public user uploads yet / Catalogo editorial compartido y borradores locales. Sin subidas publicas de usuarios.'
+    Paint 'Shared editorial catalog + local drafts. Hosted community requires configured deployment / Catalogo editorial y borradores locales. Comunidad requiere alojamiento configurado.'
+    Paint 'global | globalsetup | globalstatus | globalvideos | globalbooks | globalpost | globalai'
+    Show-NexusCommunityStatus
 }
 function Show-NexusCatalogTable($items){
     if(!@($items).Count){Paint 'No results / Sin resultados';return}
@@ -2173,6 +2189,51 @@ function Edit-NexusLocalBook($id){
     }finally{$form.Dispose()}
 }
 
+
+function Get-NexusCommunityUrl {
+    $record=Read-NexusState 'universe-server.json'
+    if(!$record -or !$record.Url){return ''}
+    $u=$null
+    if(![uri]::TryCreate([string]$record.Url,[UriKind]::Absolute,[ref]$u)){return ''}
+    if($u.Scheme -ne 'https' -or $u.UserInfo -or $u.Query -or $u.Fragment -or $u.AbsolutePath -ne '/'){return ''}
+    return $u.GetLeftPart([UriPartial]::Authority)
+}
+function Set-NexusCommunityUrl {
+    Paint 'Configure only the official HTTPS address of a trusted deployed Nexus server. No passwords are saved here. / Configura solo el HTTPS oficial de un servidor Nexus de confianza. No se guardan contrasenas.'
+    $value=(Read-Host 'HTTPS address / Direccion HTTPS').Trim()
+    if($value -eq 'clear'){
+        if(Confirm-Nexus 'Remove server configuration? / Eliminar configuracion?'){
+            $f=Join-Path $script:settingsPath 'universe-server.json'
+            if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}
+        }
+        return
+    }
+    $u=$null
+    if(![uri]::TryCreate($value,[UriKind]::Absolute,[ref]$u) -or $u.Scheme -ne 'https' -or $u.UserInfo -or $u.Query -or $u.Fragment -or $u.AbsolutePath -ne '/'){Paint 'Use HTTPS origin only / Usa solo origen HTTPS' Yellow;return}
+    if(!(Confirm-Nexus ('Check server '+$u.Host+'? / Comprobar servidor?'))){return}
+    try{
+        $health=Invoke-RestMethod -Uri ($u.GetLeftPart([UriPartial]::Authority)+'/health') -TimeoutSec 10 -MaximumRedirection 0
+        if($health.status -ne 'ok' -or $health.schema -ne 1 -or $health.service -ne 'nexus-universe'){throw 'Unexpected service'}
+        Save-NexusState 'universe-server.json' ([pscustomobject]@{Url=$u.GetLeftPart([UriPartial]::Authority)})
+        Paint 'Server response verified / Respuesta del servidor verificada'
+    }catch{Paint 'Server unavailable or not recognized; configuration unchanged / Servidor no disponible o desconocido; sin cambios' Yellow}
+}
+function Open-NexusCommunity($route=''){
+    $base=Get-NexusCommunityUrl
+    if(!$base){Paint 'No deployed community server configured. Use globalsetup when hosting is ready / Sin servidor comunitario configurado. Usa globalsetup cuando este alojado.' Yellow;return}
+    if($route -notin @('','/feed?kind=video','/feed?kind=book','/feed?kind=short','/write','/login','/signup','/ai','/privacy','/saved','/moderation','/mine')){throw 'Unsupported route'}
+    if(Confirm-Nexus ('Open community in browser at '+$base+'? / Abrir comunidad en navegador?')){Start-Process ($base+$route)}
+}
+function Show-NexusCommunityStatus {
+    $base=Get-NexusCommunityUrl
+    if(!$base){Paint 'GLOBAL: NOT CONFIGURED / GLOBAL: SIN CONFIGURAR' Yellow;return}
+    try{
+        $h=Invoke-RestMethod -Uri ($base+'/health') -TimeoutSec 10 -MaximumRedirection 0
+        if($h.status -ne 'ok' -or $h.schema -ne 1 -or $h.service -ne 'nexus-universe'){throw 'Unexpected response'}
+        Paint ('GLOBAL: ONLINE | AI: '+$h.ai+' | '+$base)
+    }catch{Paint 'GLOBAL: UNAVAILABLE / NO DISPONIBLE' Yellow}
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -2344,7 +2405,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 623 -or $script:lookup.Count -ne 623){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 637 -or $script:lookup.Count -ne 637){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
