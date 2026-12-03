@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.2'
+$script:version='4.3'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -164,6 +164,17 @@ Add-Command 'globalmine' 'Open submission status for signed-in account' 'Abrir e
 Add-Command 'aisetup' 'Choose and download a local model with consent' 'Elegir y descargar modelo local con permiso' 'Universe' { Invoke-NexusAiSetup }
 Add-Command 'aistatus' 'Check local AI and installed model' 'Comprobar IA local y modelo instalado' 'Universe' { Show-NexusAiStatus }
 Add-Command 'aiclear' 'Clear AI conversation from memory' 'Borrar conversacion IA de memoria' 'Universe' { $script:aiHistory.Clear();Paint 'Conversation cleared / Conversacion borrada' }
+Add-Command 'mission' 'Native mission dashboard with six real metrics and shortcuts' 'Panel de misiones con seis metricas reales y accesos' 'Core' { $script:queuedCommand=Show-NexusMissionControl }
+Add-Command 'palette' 'Search all commands in native graphical palette' 'Buscar todos los comandos en paleta grafica nativa' 'Core' { Show-NexusPalette }
+Add-Command 'capture' 'Capture measured telemetry to local CSV' 'Capturar telemetria medida en CSV local' 'Performance' { Save-NexusTelemetry }
+Add-Command 'gpuinfo' 'Read supported NVIDIA temperature memory clocks and power' 'Leer temperatura memoria frecuencia y potencia NVIDIA compatibles' 'Performance' { Show-NexusGpuDetails }
+Add-Command 'drivemap' 'Display actual used and free storage gauges' 'Mostrar barras reales de almacenamiento' 'Performance' { Show-NexusStorageMap }
+Add-Command 'startupreview' 'Review startup entries without modifying them' 'Revisar entradas de inicio sin modificarlas' 'Performance' { Show-NexusStartupReview }
+Add-Command 'reliability' 'Summarize recent critical and error system events' 'Resumir eventos criticos y errores recientes' 'Smart' { Show-NexusReliability }
+Add-Command 'aiask' 'Ask one question inside Nexus using local AI' 'Preguntar dentro de Nexus mediante IA local' 'Universe' { Show-NexusAiAsk $argText }
+Add-Command 'aiexplain' 'Ask local AI to explain measured resource sample' 'Pedir a IA local explicar muestra medida de recursos' 'Universe' { Show-NexusAiExplain }
+Add-Command 'aistory' 'Generate first chapter and save private book draft' 'Generar primer capitulo y guardar borrador privado' 'Universe' { Show-NexusAiStory }
+Add-Command 'focus' 'Run a local focus countdown with cancel option' 'Ejecutar temporizador local con opcion de cancelar' 'Core' { Show-NexusFocus }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1575,7 +1586,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=640
+    $expected=651
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1816,7 +1827,8 @@ function Get-NexusRankedFeed($items,$prefs){
 }
 function Show-NexusUniverse {
     Paint ('N E X U S  //  U N I V E R S E  '+$script:version)
-    Paint 'ai | aibook | write | bookedit | chapter | read | books | feed | shorts | search | next | prev | like | save | privacy'
+    Paint 'ai | aiask | aistory | aibook | write | bookedit | read | books | feed | shorts | search | privacy'
+    Paint 'mission | palette | capture | aiexplain | gpuinfo | drivemap | focus'
     Paint 'Shared editorial catalog + local drafts. Hosted community requires configured deployment / Catalogo editorial y borradores locales. Comunidad requiere alojamiento configurado.'
     Paint 'global | globalsetup | globalstatus | globalvideos | globalbooks | globalpost | globalai'
     Show-NexusCommunityStatus
@@ -2300,6 +2312,248 @@ function Show-NexusCommunityStatus {
     }catch{Paint 'GLOBAL: UNAVAILABLE / NO DISPONIBLE' Yellow}
 }
 
+
+function Get-NexusMissionMetrics {
+    $os=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $cpu=(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue|Measure-Object LoadPercentage -Average).Average
+    $ram=$null;if($os.TotalVisibleMemorySize){$ram=100*(1-$os.FreePhysicalMemory/$os.TotalVisibleMemorySize)}
+    $drive=Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='"+$env:SystemDrive+"'") -ErrorAction SilentlyContinue
+    $free=$null;if($drive.Size){$free=100*$drive.FreeSpace/$drive.Size}
+    $gpu=$null
+    $eng=@(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue|Where-Object {$null -ne $_.UtilizationPercentage})
+    if($eng.Count){$gpu=($eng|Measure-Object UtilizationPercentage -Maximum).Maximum}
+    $net=Get-NetAdapterStatistics -ErrorAction SilentlyContinue
+    $rx=$null;$tx=$null
+    if($net){$rx=($net|Measure-Object ReceivedBytes -Sum).Sum;$tx=($net|Measure-Object SentBytes -Sum).Sum}
+    [pscustomobject]@{At=[datetime]::UtcNow;CPU=$cpu;RAM=$ram;GPU=$gpu;DiskFree=$free;Rx=$rx;Tx=$tx}
+}
+function Show-NexusMissionControl {
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $f=New-Object Windows.Forms.Form
+    $f.Text='NEXUS // MISSION CONTROL'
+    $f.ClientSize=New-Object Drawing.Size(1120,750);$f.MinimumSize=New-Object Drawing.Size(850,610)
+    $f.StartPosition='CenterScreen';$f.BackColor=[Drawing.Color]::FromArgb(3,12,8);$f.ForeColor=[Drawing.Color]::PaleGreen
+    $f.Font=New-Object Drawing.Font('Consolas',11)
+    $bar=New-Object Windows.Forms.FlowLayoutPanel
+    $bar.Dock='Bottom';$bar.Height=100;$bar.Padding=New-Object Windows.Forms.Padding(12);$bar.WrapContents=$true;$bar.AutoScroll=$true
+    $canvas=New-Object Windows.Forms.Panel
+    $canvas.Dock='Fill'
+    $f.Controls.Add($canvas);$f.Controls.Add($bar)
+    $ctx=[pscustomobject]@{Selected='';Data=$null;Previous=$null;Job=$null;Next=[datetime]::MinValue;History=(New-Object 'System.Collections.Generic.List[object]');Tick=0;Error=''}
+    $actions=[ordered]@{'AI / CHAT'='ai';'PC DOCTOR'='auto';'WI-FI'='wdoctor';'BOOK STUDIO'='write';'SHORTS'='shorts';'GLOBAL FEED'='global';'TELEMETRY CSV'='capture';'COMMANDS'='palette';'CLOSE'=''}
+    foreach($item in $actions.GetEnumerator()){
+        $btn=New-Object Windows.Forms.Button
+        $btn.Text=$item.Key;$btn.Tag=$item.Value;$btn.AutoSize=$true;$btn.Height=34;$btn.FlatStyle='Flat';$btn.BackColor=[Drawing.Color]::FromArgb(10,40,23);$btn.ForeColor=[Drawing.Color]::PaleGreen
+        $btn.Add_Click({param($sender,$event)$ctx.Selected=[string]$sender.Tag;$f.Close()}.GetNewClosure())
+        $bar.Controls.Add($btn)
+    }
+    $lime=[Drawing.Color]::FromArgb(73,255,140)
+    $muted=[Drawing.Color]::FromArgb(111,157,126)
+    $grid=[Drawing.Color]::FromArgb(24,64,39)
+    $font1=New-Object Drawing.Font('Consolas',24,[Drawing.FontStyle]::Bold)
+    $font2=New-Object Drawing.Font('Consolas',16,[Drawing.FontStyle]::Bold)
+    $font3=New-Object Drawing.Font('Consolas',10)
+    $brush=New-Object Drawing.SolidBrush($lime);$dim=New-Object Drawing.SolidBrush($muted)
+    $card=New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(8,29,17))
+    $pen=New-Object Drawing.Pen($grid,1)
+    $seriesPens=@((New-Object Drawing.Pen($lime,2)),(New-Object Drawing.Pen([Drawing.Color]::Cyan,2)),(New-Object Drawing.Pen([Drawing.Color]::Gold,2)))
+    $version=$script:version;$count=$script:catalog.Count
+    $canvas.Add_Paint({
+        param($sender,$e)
+        $g=$e.Graphics;$w=$canvas.ClientSize.Width;$h=$canvas.ClientSize.Height
+        if($w -lt 100 -or $h -lt 100){return}
+        $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $g.Clear([Drawing.Color]::FromArgb(3,12,8))
+        for($x=0;$x -lt $w;$x+=30){$g.DrawLine($pen,$x,0,$x,$h)}
+        for($y=0;$y -lt $h;$y+=30){$g.DrawLine($pen,0,$y,$w,$y)}
+        $g.DrawString('N E X U S  / /  M I S S I O N  C O N T R O L',$font1,$brush,18,16)
+        $g.DrawString(('V'+$version+'  |  '+$count+' COMMANDS  |  '+(Get-Date -Format 'HH:mm:ss')),$font3,$dim,20,58)
+        $g.DrawString(('LOCAL TELEMETRY  //  '+$(if($ctx.Data){'SAMPLE RECEIVED'}else{'WAITING FOR SAMPLE'})),$font3,$dim,20,78)
+        $cw=[int](($w-54)/2);$ch=74
+        $d=$ctx.Data
+        $vals=@($d.CPU,$d.RAM,$d.GPU,$d.DiskFree,$d.Down,$d.Up)
+        $labels=@('CPU LOAD','RAM USED','GPU BUSIEST ENGINE','SYSTEM DISK FREE','ALL ADAPTER RX','ALL ADAPTER TX')
+        for($i=0;$i -lt 6;$i++){
+            $cx=18+($i%2)*($cw+18);$cy=105+[math]::Floor($i/2)*($ch+10)
+            $g.FillRectangle($card,[int]$cx,[int]$cy,$cw,$ch);$g.DrawRectangle($pen,[int]$cx,[int]$cy,$cw,$ch)
+            $g.DrawString($labels[$i],$font3,$dim,[single]($cx+10),[single]($cy+8))
+            $v=$vals[$i];$line='N/A'
+            if($null -ne $v){$line=([math]::Round([double]$v,1)).ToString()+$(if($i -lt 4){' %'}else{' Mb/s'})}
+            $g.DrawString($line,$font2,$brush,[single]($cx+10),[single]($cy+29))
+            if($i -lt 4 -and $null -ne $v){
+                $bw=[int]([math]::Min(100,[math]::Max(0,[double]$v))*($cw-22)/100)
+                if($bw -gt 0){$g.FillRectangle($brush,[int]($cx+10),[int]($cy+65),$bw,3)}
+            }
+        }
+        $chartY=365;$chartH=[math]::Max(70,$h-$chartY-30)
+        $g.FillRectangle($card,18,$chartY,($w-36),$chartH);$g.DrawRectangle($pen,18,$chartY,($w-36),$chartH)
+        $g.DrawString('CPU / GREEN    RAM / CYAN    GPU ENGINE / GOLD',$font3,$dim,30,($chartY+8))
+        $keys=@('CPU','RAM','GPU')
+        for($k=0;$k -lt 3;$k++){
+            for($i=1;$i -lt $ctx.History.Count;$i++){
+                $a=$ctx.History[$i-1].($keys[$k]);$b=$ctx.History[$i].($keys[$k])
+                if($null -eq $a -or $null -eq $b){continue}
+                $x1=30+($w-60)*($i-1)/59;$x2=30+($w-60)*$i/59
+                $y1=$chartY+$chartH-10-($chartH-38)*[math]::Min(100,[math]::Max(0,$a))/100
+                $y2=$chartY+$chartH-10-($chartH-38)*[math]::Min(100,[math]::Max(0,$b))/100
+                $g.DrawLine($seriesPens[$k],[single]$x1,[single]$y1,[single]$x2,[single]$y2)
+            }
+        }
+        $footer=if($ctx.Error){$ctx.Error}else{'GPU engine peak, not total GPU. Network totals include virtual adapters. / Datos reales.'}
+        $g.DrawString($footer,$font3,$dim,18,($h-22))
+    }.GetNewClosure())
+    $source=(Get-Command Get-NexusMissionMetrics -CommandType Function).ScriptBlock.ToString()
+    $timer=New-Object Windows.Forms.Timer
+    $timer.Interval=180
+    $timer.Add_Tick({
+        $ctx.Tick++
+        try{
+            if($ctx.Job -and $ctx.Job.State -in @('Completed','Failed','Stopped')){
+                $rows=@(Receive-Job $ctx.Job -ErrorAction SilentlyContinue)
+                if($rows.Count){
+                    $m=$rows[-1];$down=$null;$up=$null
+                    if($ctx.Previous){
+                        $sec=([datetime]$m.At-[datetime]$ctx.Previous.At).TotalSeconds
+                        if($sec -gt 0){
+                            if($null -ne $m.Rx -and $null -ne $ctx.Previous.Rx -and $m.Rx -ge $ctx.Previous.Rx){$down=8*($m.Rx-$ctx.Previous.Rx)/$sec/1e6}
+                            if($null -ne $m.Tx -and $null -ne $ctx.Previous.Tx -and $m.Tx -ge $ctx.Previous.Tx){$up=8*($m.Tx-$ctx.Previous.Tx)/$sec/1e6}
+                        }
+                    }
+                    $ctx.Previous=$m
+                    $ctx.Data=[pscustomobject]@{CPU=$m.CPU;RAM=$m.RAM;GPU=$m.GPU;DiskFree=$m.DiskFree;Down=$down;Up=$up}
+                    if($ctx.History.Count -ge 60){$ctx.History.RemoveAt(0)}
+                    $ctx.History.Add($ctx.Data);$ctx.Error=''
+                }else{$ctx.Error='Telemetry unavailable / Telemetria no disponible'}
+                Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue;$ctx.Job=$null;$ctx.Next=(Get-Date).AddSeconds(2)
+            }
+            if(!$ctx.Job -and (Get-Date) -ge $ctx.Next){
+                $ctx.Job=Start-Job -ScriptBlock {param($code)& ([scriptblock]::Create($code))} -ArgumentList $source
+            }
+        }catch{$ctx.Error='Telemetry error / Error de telemetria';$ctx.Next=(Get-Date).AddSeconds(5)}
+        $canvas.Invalidate()
+    }.GetNewClosure())
+    $f.KeyPreview=$true;$f.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::Escape){$sender.Close()}})
+    try{$timer.Start();[void]$f.ShowDialog()}finally{
+        $timer.Stop()
+        if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue}
+        foreach($o in @($timer,$font1,$font2,$font3,$brush,$dim,$card,$pen)+$seriesPens+@($f)){$o.Dispose()}
+    }
+    return $ctx.Selected
+}
+function Show-NexusPalette {
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $f=New-Object Windows.Forms.Form
+    $f.Text='NEXUS // COMMAND PALETTE';$f.ClientSize=New-Object Drawing.Size(820,570);$f.MinimumSize=New-Object Drawing.Size(600,380);$f.StartPosition='CenterScreen'
+    $f.BackColor=[Drawing.Color]::FromArgb(6,23,13);$f.ForeColor=[Drawing.Color]::PaleGreen;$f.Font=New-Object Drawing.Font('Consolas',11)
+    $q=New-Object Windows.Forms.TextBox;$q.Dock='Top'
+    $list=New-Object Windows.Forms.ListBox;$list.Dock='Fill';$list.BackColor=$f.BackColor;$list.ForeColor=$f.ForeColor
+    $info=New-Object Windows.Forms.Label;$info.Dock='Bottom';$info.Height=65;$info.Text='Search commands; double-click to copy name. / Busca; doble clic para copiar nombre.'
+    $f.Controls.Add($list);$f.Controls.Add($q);$f.Controls.Add($info)
+    $rows=@($script:catalog|Sort-Object Name)
+    $ctx=[pscustomobject]@{Matches=@();Selected=''}
+    $refresh={
+        $term=$q.Text.Trim()
+        $ctx.Matches=@($rows|Where-Object { !$term -or ($_.Name+' '+$_.Category+' '+$_.EN+' '+$_.ES).IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        $list.BeginUpdate()
+        try{$list.Items.Clear();foreach($r in $ctx.Matches){[void]$list.Items.Add(('{0,-22} {1,-13} {2}' -f $r.Name,$r.Category,$r.ES))}}finally{$list.EndUpdate()}
+    }.GetNewClosure()
+    $q.Add_TextChanged($refresh)
+    $list.Add_SelectedIndexChanged({if($list.SelectedIndex -ge 0){$r=$ctx.Matches[$list.SelectedIndex];$info.Text=$r.EN+[Environment]::NewLine+$r.ES}}.GetNewClosure())
+    $list.Add_DoubleClick({if($list.SelectedIndex -ge 0){$ctx.Selected=$ctx.Matches[$list.SelectedIndex].Name;$f.Close()}}.GetNewClosure())
+    & $refresh
+    try{[void]$f.ShowDialog()}finally{$f.Dispose()}
+    if($ctx.Selected){Paint ('Selected / Elegido: '+$ctx.Selected);Paint 'Enter the command in NEXUS to run it. / Escribe el comando en NEXUS para ejecutarlo.'}
+}
+function Save-NexusTelemetry {
+    $answer=Read-Host 'Number of samples / Numero de muestras (2-30, default 10)'
+    if(!$answer){$answer='10'}
+    if($answer -notmatch '^\d{1,2}$' -or [int]$answer -lt 2 -or [int]$answer -gt 30){return}
+    if(!(Confirm-Nexus 'Capture local CPU RAM GPU disk and network totals to a local CSV? / Guardar telemetria local en CSV?')){return}
+    $n=[int]$answer;$rows=New-Object 'System.Collections.Generic.List[object]'
+    try{
+        for($i=0;$i -lt $n;$i++){
+            Write-Progress -Activity 'NEXUS TELEMETRY' -Status ('Sample / Muestra '+($i+1)+'/'+$n) -PercentComplete (100*$i/$n)
+            $rows.Add((Get-NexusMissionMetrics))
+            if($i -lt $n-1){Start-Sleep -Seconds 2}
+        }
+        $file=Join-Path (Get-NexusUniverseDir) ('telemetry-'+[guid]::NewGuid().ToString('N')+'.csv')
+        $rows.ToArray()|Export-Csv -LiteralPath $file -NoTypeInformation -Encoding UTF8
+        Paint ('Saved / Guardado: '+$file)
+        $rows.ToArray()|Measure-Object CPU,RAM,GPU,DiskFree -Average -Maximum -Minimum|Format-Table -AutoSize
+    }finally{Write-Progress -Activity 'NEXUS TELEMETRY' -Completed}
+}
+function Show-NexusGpuDetails {
+    $n=Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+    if($n){
+        & $n.Source '--query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,clocks.gr,driver_version' '--format=csv'
+        if($LASTEXITCODE -eq 0){return}
+    }
+    Paint 'NVIDIA telemetry not available; showing Windows inventory / Telemetria NVIDIA no disponible; inventario Windows' Yellow
+    Get-CimInstance Win32_VideoController|Select-Object Name,DriverVersion,VideoModeDescription|Format-List
+}
+function Show-NexusStorageMap {
+    Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'|ForEach-Object {
+        if($_.Size){[pscustomobject]@{Drive=$_.DeviceID;TotalGB=[math]::Round($_.Size/1GB,1);FreeGB=[math]::Round($_.FreeSpace/1GB,1);Gauge=(Format-NexusGauge 'Used' (100*(1-$_.FreeSpace/$_.Size)) 20)}}
+    }|Format-Table -Wrap
+}
+function Show-NexusStartupReview {
+    Paint 'Read-only startup inventory / Inventario de inicio, solo lectura'
+    Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue|Select-Object Name,Location|Sort-Object Name|Format-Table -Wrap
+    Paint 'No startup entry changed / No se ha modificado ninguna entrada' Gray
+}
+function Show-NexusReliability {
+    $start=(Get-Date).AddDays(-7)
+    Get-WinEvent -FilterHashtable @{LogName='System';Level=1,2;StartTime=$start} -MaxEvents 150 -ErrorAction SilentlyContinue|Group-Object ProviderName,Id|Sort-Object Count -Descending|Select-Object -First 15 Count,Name|Format-Table -Wrap
+    Paint 'Last 7 days, up to 150 system errors; not proof of hardware failure / Ultimos 7 dias, hasta 150 errores; no prueba de averia fisica.' Gray
+}
+function Show-NexusAiAsk($question){
+    if(!(Get-NexusAiModel)){Show-NexusAiStatus;return}
+    if(!$question){$question=Read-Host 'Question / Pregunta'}
+    if(!$question -or $question.Length -gt 3000){return}
+    Write-Host (Invoke-NexusAiText @(@{role='user';content=$question}) 1000)
+}
+function Show-NexusAiExplain {
+    if(!(Get-NexusAiModel)){Show-NexusAiStatus;return}
+    $m=Get-NexusMissionMetrics
+    $summary=$m|Select-Object CPU,RAM,GPU,DiskFree|ConvertTo-Json -Compress
+    Paint ('Measured local data / Datos locales: '+$summary)
+    if(!(Confirm-Nexus 'Ask local AI to explain these resource measurements? / Pedir explicacion a IA local?')){return}
+    $question='Explain this single PC resource sample in Spanish for a beginner. Do not invent missing values, temperatures or causes; GPU is busiest engine. Suggest safe read-only next steps; never claim a fault from one sample: '+$summary
+    Write-Host (Invoke-NexusAiText @(@{role='user';content=$question}) 1000)
+}
+function Show-NexusAiStory {
+    if(!(Get-NexusAiModel)){Show-NexusAiStatus;return}
+    $title=(Read-Host 'Story title / Titulo').Trim()
+    if(!$title -or $title.Length -gt 100){return}
+    Paint ($script:universeGenres -join ' | ')
+    $genre=Read-Host 'Genre / Genero';if($genre -notin $script:universeGenres){$genre='Otros'}
+    $idea=Read-Host 'Plot idea / Idea de argumento'
+    if(!$idea -or $idea.Length -gt 1000){return}
+    $prompt='Write the first complete chapter of an original Spanish story, suitable for all ages. Title: '+$title+'; genre: '+$genre+'; plot: '+$idea
+    $body=Invoke-NexusAiText @(@{role='user';content=$prompt}) 1800
+    Write-Host $body
+    if(Confirm-Nexus 'Save as private draft? / Guardar como borrador privado?'){
+        $b=[pscustomobject]@{Id=('B'+[guid]::NewGuid().ToString('N'));Title=$title;Genre=$genre;Kind='book';Body=$body;Date=(Get-Date -Format yyyy-MM-dd);Author='Private local draft';Status='local'}
+        Save-NexusBook $b
+        Paint ('Book ID / ID libro: '+$b.Id+' | Continue / Continua: aibook '+$b.Id)
+    }
+}
+function Show-NexusFocus {
+    $n=Read-Host 'Minutes / Minutos (1-120)'
+    if($n -notmatch '^\d{1,3}$' -or [int]$n -lt 1 -or [int]$n -gt 120){return}
+    $end=(Get-Date).AddMinutes([int]$n)
+    Paint 'Focus timer. Press Q to cancel / Temporizador. Pulsa Q para cancelar.'
+    while((Get-Date) -lt $end){
+        $left=$end-(Get-Date)
+        Write-Progress -Activity 'NEXUS FOCUS' -Status $left.ToString('mm\:ss') -PercentComplete ([math]::Max(0,[math]::Min(100,100*(1-$left.TotalMinutes/[int]$n))))
+        if((Console-Ready) -and [Console]::KeyAvailable){if([Console]::ReadKey($true).Key -eq 'Q'){Write-Progress -Activity 'NEXUS FOCUS' -Completed;return}}
+        Start-Sleep -Milliseconds 250
+    }
+    Write-Progress -Activity 'NEXUS FOCUS' -Completed
+    Paint 'Focus complete / Tiempo completado'
+    if($script:sound){try{[Console]::Beep(880,120);[Console]::Beep(1175,180)}catch{}}
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -2378,7 +2632,7 @@ function Read-Nexus {
                 Update-NexusDashboard
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
-                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | F4 PANEL | TAB COMPLETE | EXIT' 'Gray'
+                Write-At 0 11 'F1 HELP | F2 AUTO | F3 LIVE | F4 PANEL | F5 MISSION | F6 AI' 'Gray'
                 $promptRow=12
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
@@ -2401,6 +2655,9 @@ function Read-Nexus {
                     'F2' {return 'auto'}
                     'F3' {return 'live'}
                     'F4' {return 'panel'}
+                    'F5' {return 'mission'}
+                    'F6' {return 'ai'}
+                    'F7' {return 'palette'}
                     'Tab' {
                         if($buffer -and $buffer -notmatch '\s'){
                             $suggest=@($script:catalog|Where-Object {$_.Name.StartsWith($buffer,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1)
@@ -2471,10 +2728,11 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 640 -or $script:lookup.Count -ne 640){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 651 -or $script:lookup.Count -ne 651){throw 'Catalog integrity error'}
+    $script:queuedCommand=''
     Start-NexusBoot
     while($true){
-        $line=Read-Nexus
+        if($script:queuedCommand){$line=$script:queuedCommand;$script:queuedCommand=''}else{$line=Read-Nexus}
         Stop-NexusDashboard
         if($null -eq $line){break}
         $line=$line.Trim()
@@ -2505,7 +2763,7 @@ try {
             elseif($name -eq 'calc'){Invoke-Calc $argText | Out-Host}
             else{& $e.Action | Out-Host}
         }catch{Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
-        Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')
+        if(!$script:queuedCommand){Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')}
     }
 }finally{
     Stop-NexusDashboard
