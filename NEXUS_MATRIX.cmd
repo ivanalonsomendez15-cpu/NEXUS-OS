@@ -73,7 +73,7 @@ Add-Command 'crash' 'Group recent system errors by source and event ID' 'Agrupar
 Add-Command 'repair' 'Check integrity and offer authorized Windows file repair' 'Comprobar integridad y ofrecer reparacion autorizada de archivos Windows' 'Repair' { Invoke-NexusRepairPlus }
 Add-Command 'autofix' 'Diagnose and offer confirmed targeted repairs' 'Diagnosticar y ofrecer reparaciones dirigidas confirmadas' 'Repair' { Invoke-NexusAutoPlus }
 Add-Command 'ultimate' 'Run integrated extended diagnostics' 'Ejecutar diagnostico integrado ampliado' 'Smart' { Invoke-NexusAuto; Show-NexusChannels; Show-NexusCrashes; Show-NexusTop }
-Add-Command 'clean' 'Preview and move old temporary files to recovery folder' 'Previsualizar y mover temporales antiguos a recuperacion' 'Performance' { Invoke-NexusClean }
+Add-Command 'clean' 'Preview and move old temporary files into persistent recovery' 'Previsualizar y mover temporales antiguos a recuperacion persistente' 'Performance' { Invoke-NexusClean }
 Add-Command 'rollback' 'Offer rollback of temporary moves Wi-Fi power and power plan' 'Ofrecer restauracion de temporales energia Wi-Fi y plan de energia' 'Repair' { Undo-NexusClean; Undo-NexusWifiTune; Undo-NexusSavedPower }
 Add-Command 'security' 'Review protection connections and optional pending updates' 'Revisar proteccion conexiones y actualizaciones opcionales' 'Security' { Show-NexusSecurity; Show-NexusConnectionReview; Show-NexusPending }
 Add-Command 'netmap' 'Draw local PC to gateway to public test endpoint status' 'Dibujar estado PC a puerta de enlace a destino publico de prueba' 'WiFi' { Show-NexusTopology }
@@ -95,7 +95,7 @@ Add-Command 'gpulive' 'Sample actual Windows GPU engine utilization when availab
 Add-Command 'nettrend' 'Monitor gateway and public latency across five windows' 'Supervisar latencia de puerta de enlace e Internet en cinco intervalos' 'WiFi' { for($i=1;$i -le 5;$i++){Paint ('Window / Intervalo '+$i); Show-NexusStability 3} }
 Add-Command 'disktrend' 'Measure live disk read and write throughput' 'Medir lectura y escritura de disco en directo' 'Performance' { Show-NexusDiskTrend }
 Add-Command 'hash' 'Calculate SHA256 of a user-selected local file' 'Calcular SHA256 de un archivo local seleccionado' 'Security' { $f=Read-Host 'Local file path / Ruta local'; if(Test-Path -LiteralPath $f -PathType Leaf){Get-FileHash -LiteralPath $f -Algorithm SHA256|Format-List}else{Paint 'File not found / Archivo no encontrado' Yellow} }
-Add-Command 'cleanundo' 'Restore temporary files moved by Nexus in this session' 'Restaurar temporales movidos por Nexus en esta sesion' 'Repair' { Undo-NexusClean }
+Add-Command 'cleanundo' 'Restore saved temporary files across Nexus sessions' 'Restaurar temporales guardados entre sesiones Nexus' 'Repair' { Undo-NexusClean }
 Add-Command 'pending' 'Check applicable Windows updates without installing' 'Consultar actualizaciones aplicables sin instalar' 'Security' { Show-NexusPending }
 Add-Command 'connreview' 'Review local established connections and process owners' 'Revisar conexiones locales establecidas y sus procesos' 'Security' { Show-NexusConnectionReview }
 Add-Command 'update' 'Verify and stage newer release for explicit review' 'Verificar y guardar version nueva para revision explicita' 'Core' { Invoke-NexusStageUpdate }
@@ -114,6 +114,8 @@ Add-Command 'frames' 'Compute FPS and frame-time statistics from measured local 
 Add-Command 'selftest' 'Run catalog and pure calculation checks without changing system' 'Ejecutar pruebas de catalogo y calculos sin cambiar sistema' 'Core' { Invoke-NexusSelfTest }
 Add-Command 'release' 'Check available published version without saving files' 'Consultar version publicada sin guardar archivos' 'Core' { Show-NexusUpdateInfo }
 Add-Command 'rsupport' 'Open interactive remote support with visible consent' 'Abrir asistencia remota interactiva con permiso visible' 'Security' { Show-NexusSupport }
+Add-Command 'cleanlist' 'List recoverable temporary files and their size' 'Listar temporales recuperables y su tamano' 'Repair' { Show-NexusRecovery }
+Add-Command 'cleanpurge' 'Permanently delete only reviewed Nexus recovery files' 'Eliminar definitivamente solo archivos revisados de recuperacion Nexus' 'Repair' { Invoke-NexusPurge }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -618,7 +620,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=90
+$script:advancedCount=92
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -911,12 +913,12 @@ function Invoke-NexusPower {
     $target=$plans[[int]$choice-1].Id
     if($target -eq $active){Paint 'Already active / Ya activo';return}
     if(!(Confirm-Nexus 'Change local PC power plan? This may increase power use and heat / Cambiar plan de energia local? Puede aumentar consumo y calor.')){return}
+    Save-NexusPowerRecord $active $target
     powercfg.exe /setactive $target
     if($LASTEXITCODE -eq 0 -and (Get-NexusActivePower) -eq $target){
         if(!$script:previousPower){$script:previousPower=$active}
         $script:powerChanged=$target
-        Save-NexusPowerRecord $active $target
-        Paint 'Changed and verified / Cambiado y verificado. Use powerundo before closing NEXUS.'
+        Paint 'Changed and verified / Cambiado y verificado. Use powerundo even after closing NEXUS.'
     }else{Paint 'Power change failed or not verified / Cambio fallido o no verificado' Yellow}
 }
 function Undo-NexusPower {
@@ -1063,6 +1065,7 @@ function Invoke-NexusNetworkRepair {
     $after=Get-NexusNetwork 4
     @($before,$after)|Select-Object Timestamp,Gateway,Tcp443,@{n='DNS';e={$_.SystemDNS.Success}},Finding|Format-Table -Wrap
 }
+
 function Invoke-NexusClean {
     $root=[IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
     $cutoff=(Get-Date).AddDays(-14)
@@ -1071,30 +1074,40 @@ function Invoke-NexusClean {
     $size=($files|Measure-Object Length -Sum).Sum
     $files|Select-Object -First 20 Name,Length,LastWriteTime|Format-Table|Out-Host
     Paint ('Candidates / Candidatos: '+$files.Count+' | MB: '+[math]::Round($size/1MB,2))
-    if(!(Confirm-Nexus 'Move these old temporary files to a local recovery folder? No permanent deletion / Mover temporales antiguos a carpeta de recuperacion? Sin borrado permanente.')){return}
-    $folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('NexusRecovery\'+[guid]::NewGuid().ToString())
+    if(!(Confirm-Nexus 'Move these old temporary files to a local recovery folder? No permanent deletion / Mover temporales antiguos a recuperacion? Sin borrado permanente.')){return}
+    $recovery=Get-NexusRecoveryRoot
+    if(Test-Path -LiteralPath $recovery){if((Get-Item -LiteralPath $recovery).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Recovery folder is a junction or link'}}
+    $folder=Join-Path $recovery ([guid]::NewGuid().ToString())
     [void](New-Item -ItemType Directory -Path $folder -Force)
+    $manifest=Join-Path $folder 'manifest.json'
+    $batch=New-Object 'System.Collections.Generic.List[object]'
     $moved=0
     foreach($f in $files){
         try{
+            $live=Get-Item -LiteralPath $f.FullName -ErrorAction Stop
+            if($live.LastWriteTime -ge $cutoff -or $live.Length -ne $f.Length -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
             $dest=Join-Path $folder $f.Name
+            $batch.Add([pscustomobject]@{From=$f.FullName;To=$dest;Bytes=$f.Length})
+            ConvertTo-Json -InputObject @($batch.ToArray()) -Depth 3|Set-Content -LiteralPath $manifest -Encoding UTF8
             Move-Item -LiteralPath $f.FullName -Destination $dest -ErrorAction Stop
-            $script:tempMoves.Add([pscustomobject]@{From=$f.FullName;To=$dest;Bytes=$f.Length});$moved++
-        }catch{}
+            $moved++
+        }catch{Paint ('Skipped / Omitido: '+$f.Name) Gray}
     }
-    $script:tempMoves|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $folder 'manifest.json') -Encoding UTF8
     Paint ('Moved / Movidos: '+$moved+' | Recovery / Recuperacion: '+$folder)
-    Paint 'Use cleanundo in this session. Files remain on disk until you remove them yourself / Usa cleanundo en esta sesion. No se libera espacio hasta su eliminacion.' Gray
+    Paint 'Use cleanundo across sessions, or cleanpurge for permanent deletion / Usa cleanundo entre sesiones o cleanpurge para borrado definitivo.' Gray
 }
+
 function Undo-NexusClean {
-    if(!$script:tempMoves.Count){Paint 'No moves recorded in this session / Sin movimientos de esta sesion';return}
-    if(!(Confirm-Nexus 'Restore moved temporary files without overwriting existing files? / Restaurar temporales sin sobrescribir?')){return}
-    foreach($e in @($script:tempMoves.ToArray())){
-        if((Test-Path -LiteralPath $e.To -PathType Leaf) -and !(Test-Path -LiteralPath $e.From)){
-            try{Move-Item -LiteralPath $e.To -Destination $e.From -ErrorAction Stop;[void]$script:tempMoves.Remove($e)}catch{}
+    $entries=@(Get-NexusRecoveryEntries)
+    if(!$entries.Count){Paint 'No recoverable files / Sin archivos recuperables';return}
+    if(!(Confirm-Nexus ('Restore '+$entries.Count+' temporary files without overwriting existing files? / Restaurar temporales sin sobrescribir?'))){return}
+    $restored=0
+    foreach($e in $entries){
+        if(!(Test-Path -LiteralPath $e.From)){
+            try{Move-Item -LiteralPath $e.To -Destination $e.From -ErrorAction Stop;$restored++}catch{}
         }
     }
-    Paint ('Remaining / Pendientes: '+$script:tempMoves.Count)
+    Paint ('Restored / Restaurados: '+$restored+' | Remaining / Pendientes: '+@(Get-NexusRecoveryEntries).Count)
 }
 function Show-NexusPending {
     if(!(Confirm-Nexus 'Query Windows Update for applicable updates? No installation / Consultar Windows Update? Sin instalar.')){return}
@@ -1512,7 +1525,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=590
+    $expected=592
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1524,6 +1537,65 @@ function Invoke-NexusSelfTest {
     foreach($key in $checks.Keys){Write-Host ('['+$(if($checks[$key]){'PASS'}else{'FAIL'})+'] '+$key)}
     if($checks.Values -contains $false){throw 'Self-test failed'}
     Write-Host '[OK] Non-destructive self-tests passed / Pruebas no destructivas superadas'
+}
+
+
+function Get-NexusRecoveryRoot {
+    Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'NexusRecovery'
+}
+function Get-NexusRecoveryEntries {
+    $root=Get-NexusRecoveryRoot
+    if(!(Test-Path -LiteralPath $root -PathType Container)){return}
+    if((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Recovery folder is a junction or link'}
+    $temp=[IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+    foreach($folder in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)){
+        if($folder.Name -notmatch '^[0-9a-fA-F-]{36}$' -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+        $manifest=Join-Path $folder.FullName 'manifest.json'
+        if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){continue}
+        try{
+            if((Get-Item -LiteralPath $manifest).Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+            $records=@(Get-Content -LiteralPath $manifest -Raw|ConvertFrom-Json)
+            foreach($e in $records){
+                if(!$e.From -or !$e.To){continue}
+                $from=[IO.Path]::GetFullPath([string]$e.From)
+                $to=[IO.Path]::GetFullPath([string]$e.To)
+                if(![string]::Equals([IO.Path]::GetDirectoryName($from),$temp,[StringComparison]::OrdinalIgnoreCase)){continue}
+                if(![string]::Equals([IO.Path]::GetDirectoryName($to),$folder.FullName,[StringComparison]::OrdinalIgnoreCase)){continue}
+                if(![string]::Equals([IO.Path]::GetFileName($from),[IO.Path]::GetFileName($to),[StringComparison]::OrdinalIgnoreCase)){continue}
+                if([IO.Path]::GetExtension($to) -notin @('.tmp','.temp')){continue}
+                if(!(Test-Path -LiteralPath $to -PathType Leaf)){continue}
+                $f=Get-Item -LiteralPath $to
+                if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+                if($null -ne $e.Bytes -and [long]$e.Bytes -ne $f.Length){continue}
+                [pscustomobject]@{From=$from;To=$to;Bytes=$f.Length;Batch=$folder.Name}
+            }
+        }catch{Paint ('Skipped invalid recovery manifest / Registro invalido omitido: '+$folder.Name) Yellow}
+    }
+}
+function Show-NexusRecovery {
+    $entries=@(Get-NexusRecoveryEntries)
+    if(!$entries.Count){Paint 'No recoverable files / Sin archivos recuperables';return}
+    $entries|Select-Object Batch,@{n='File';e={[IO.Path]::GetFileName($_.To)}},Bytes|Format-Table -Wrap|Out-Host
+    Paint ('Files / Archivos: '+$entries.Count+' | MB: '+[math]::Round(($entries|Measure-Object Bytes -Sum).Sum/1MB,2))
+}
+function Invoke-NexusPurge {
+    $entries=@(Get-NexusRecoveryEntries)
+    if(!$entries.Count){Paint 'No eligible recovery files / Sin archivos recuperables elegibles';return}
+    $entries|Select-Object -First 30 Batch,@{n='File';e={[IO.Path]::GetFileName($_.To)}},Bytes|Format-Table -Wrap|Out-Host
+    Paint ('Selected Nexus recovery only / Solo recuperacion Nexus: '+$entries.Count+' | MB: '+[math]::Round(($entries|Measure-Object Bytes -Sum).Sum/1MB,2)) Yellow
+    Paint 'Permanent deletion: cannot undo / Borrado permanente: no se puede deshacer.' Yellow
+    if((Read-Host 'Type PURGE or BORRAR to confirm / Escribe PURGE o BORRAR') -notin @('PURGE','BORRAR')){return}
+    $count=0;$bytes=0L
+    foreach($e in $entries){
+        try{
+            $f=Get-Item -LiteralPath $e.To -ErrorAction Stop
+            if($f.Length -ne $e.Bytes -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+            Remove-Item -LiteralPath $e.To -ErrorAction Stop
+            $count++;$bytes+=$e.Bytes
+        }catch{Paint ('Skipped / Omitido: '+[IO.Path]::GetFileName($e.To)) Gray}
+    }
+    Paint ('Deleted / Eliminados: '+$count+' | Bytes: '+$bytes)
+    Paint 'Logical bytes removed; actual free space depends on filesystem / Bytes logicos eliminados; espacio real depende del sistema de archivos.' Gray
 }
 
 function Get-RainLine($width) {
@@ -1697,7 +1769,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 590 -or $script:lookup.Count -ne 590){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 592 -or $script:lookup.Count -ne 592){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
