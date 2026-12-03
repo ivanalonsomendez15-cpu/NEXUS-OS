@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.2'
+$script:version='4.6.3'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -1596,6 +1596,31 @@ function Show-NexusFrameCsv {
     Get-NexusFrameStats $vals|Format-List
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
+
+function Test-NexusPublicationFlow {
+    # Exercise the actual command, with local fakes only. No account, disk or network writes.
+    $probe=[pscustomobject]@{Sent=$null;Checked=$false;LoggedOut=$false;Receipt=$false}
+    function Get-NexusBookItem($id){[pscustomobject]@{Id=$id;Title='CI test';Body='Synthetic text';Kind='short';Genre='Ciencia'}}
+    function Confirm-Nexus($message){return $true}
+    function Read-Host($prompt){return '1'}
+    function Get-NexusCloudSession($signup=$false){[pscustomobject]@{access_token='mock-token';user=[pscustomobject]@{id='11111111-1111-4111-8111-111111111111';email='testwriter@nexus.invalid'}}}
+    function Invoke-NexusCloud($route,$method='Get',$body=$null,$token=''){
+        if($token -ne 'mock-token'){throw 'Missing test token'}
+        if($method -eq 'Post' -and $route -eq '/rest/v1/nexus_posts'){$probe.Sent=$body;return}
+        if($method -eq 'Get' -and $route.StartsWith('/rest/v1/nexus_posts?id=eq.')){
+            if(!$probe.Sent -or !$route.Contains($probe.Sent.id)){throw 'Missing receipt lookup'}
+            $probe.Checked=$true
+            return [pscustomobject]@{id=$probe.Sent.id;status='pending';title=$probe.Sent.title}
+        }
+        if($route -eq '/auth/v1/logout'){$probe.LoggedOut=$true;return}
+        throw 'Unexpected request in simulated publication'
+    }
+    function Paint($message,$color){if($message -like 'RECIBIDO EN INTERNET*'){$probe.Receipt=$true}}
+    $originalProcessId=$PID
+    Send-NexusCloudPublication 'B11111111111141118111111111111111'
+    return ($PID -eq $originalProcessId -and $null -ne $probe.Sent -and $probe.Sent.alias -eq 'testwriter' -and $probe.Sent.kind -eq 'short' -and $probe.Checked -and $probe.LoggedOut -and $probe.Receipt)
+}
+
 function Invoke-NexusSelfTest {
     $expected=662
     $checks=[ordered]@{
@@ -1607,6 +1632,7 @@ function Invoke-NexusSelfTest {
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        PublicationFlow=(Test-NexusPublicationFlow)
         MediaCopy=(Test-NexusMediaCopy)
         MediaLimits=((Get-NexusAssetLimit '.mp4') -eq [long]5000000000 -and (Get-NexusAssetLimit '.pdf') -eq [long]100000000 -and (Get-NexusAssetLimit '.exe') -eq 0)
         HomeSignal=(Test-NexusHomeRequest ([System.OperationCanceledException]::new('NEXUS_RETURN_HOME')))
@@ -3562,7 +3588,7 @@ function Send-NexusCloudPublication($id){
     if(!$p){Paint 'Borrador no encontrado' Yellow;return}
     if($file -and $p.Bytes -gt 25000000){Paint 'Limite ONLINE gratuito: 25 MB. El original de hasta 5 GB sigue en tu equipo.' Yellow;return}
     if(!(Confirm-Nexus 'Enviar a revision mundial? Solo contenido propio/autorizado, sin datos personales ni material inapropiado.')){return}
-    $session=$null;$pid='';$created=$false
+    $session=$null;$publicationId='';$created=$false
     try{
         Paint '1. Iniciar sesion con una cuenta Nexus existente'
         Paint '2. Crear cuenta con invitacion y continuar publicando'
@@ -3571,10 +3597,10 @@ function Send-NexusCloudPublication($id){
         $session=Get-NexusCloudSession ($choice -eq '2')
         $alias=([string]$session.user.email).Split('@')[0]
         if(!$session.access_token -or !$session.user.id){throw 'Cuenta no autenticada'}
-        $pid=[guid]::NewGuid().ToString()
-        $row=@{id=$pid;alias=$alias;title=$p.Title;body=[string]$p.Body;kind=$p.Kind;genre=$p.Genre;original=$true}
+        $publicationId=[guid]::NewGuid().ToString()
+        $row=@{id=$publicationId;alias=$alias;title=$p.Title;body=[string]$p.Body;kind=$p.Kind;genre=$p.Genre;original=$true}
         if($file){
-            $row.media_path=[string]$session.user.id+'/'+$pid+$p.Extension;$row.media_bytes=[long]$p.Bytes
+            $row.media_path=[string]$session.user.id+'/'+$publicationId+$p.Extension;$row.media_bytes=[long]$p.Bytes
             if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $p.SHA256){throw 'Archivo local modificado'}
         }
         $null=Invoke-NexusCloud '/rest/v1/nexus_posts' 'Post' $row $session.access_token
@@ -3584,12 +3610,12 @@ function Send-NexusCloudPublication($id){
             $h=@{apikey=$script:cloudKey;Authorization=('Bearer '+$session.access_token);'x-upsert'='false'}
             $null=Invoke-RestMethod -Uri ($script:cloudUrl+'/storage/v1/object/nexus-media/'+$row.media_path) -Headers $h -Method Post -ContentType $mime -InFile $file -TimeoutSec 180 -MaximumRedirection 0 -ErrorAction Stop
         }
-        $confirmed=@(Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$pid+'&select=id,status,title') 'Get' $null $session.access_token)
-        if($confirmed.Count -ne 1 -or $confirmed[0].id -ne $pid -or $confirmed[0].status -ne 'pending'){throw 'Servidor no confirma el registro'}
-        Paint ('RECIBIDO EN INTERNET - PENDIENTE DE REVISION: G'+([guid]$pid).ToString('N')) Green
+        $confirmed=@(Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId+'&select=id,status,title') 'Get' $null $session.access_token)
+        if($confirmed.Count -ne 1 -or $confirmed[0].id -ne $publicationId -or $confirmed[0].status -ne 'pending'){throw 'Servidor no confirma el registro'}
+        Paint ('RECIBIDO EN INTERNET - PENDIENTE DE REVISION: G'+([guid]$publicationId).ToString('N')) Green
         Paint 'Sera visible para otros usuarios despues de la aprobacion.'
     }catch{
-        if($created -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$pid) 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
+        if($created -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId) 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
         $http='';try{$http=[int]$_.Exception.Response.StatusCode}catch{}
         Paint ('Envio no confirmado. Borrador conservado: '+$id+' | HTTP '+$http) Yellow
         if($http -in @(400,401,403)){Paint 'Comprueba alias, contrasena e invitacion. No necesitas correo.' Yellow}
