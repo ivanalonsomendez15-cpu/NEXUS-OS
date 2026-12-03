@@ -22,3 +22,6 @@ jobs:
       - name: Construct native Infinity workspace without network or writes
         shell: cmd
         run: call NEXUS_MATRIX.cmd --uitest
+      - name: Retrieve worldwide feed from live Supabase API
+        shell: cmd
+        run: call NEXUS_MATRIX.cmd --cloudtest
