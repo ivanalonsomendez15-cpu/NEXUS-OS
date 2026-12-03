@@ -9,7 +9,7 @@ Deno.serve(async(req)=>{
  if(typeof p.invite!=="string"||!/^NX-[a-f0-9]{32}$/.test(p.invite)||typeof p.alias!=="string"||!/^[a-z0-9_-]{3,24}$/.test(p.alias)||p.alias.startsWith("nexus")||typeof p.password!=="string"||p.password.length<12||p.password.length>128)return reply(400,{error:"invalid_input"});
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(p.invite)))).map(b=>b.toString(16).padStart(2,"0")).join("");
  const headers={apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"};
- const claim=await fetch(url+"/rest/v1/rpc/nexus_take_invitation",{method:"POST",headers,body:JSON.stringify({p_hash:hash})});
+ const claim=await fetch(url+"/rest/v1/rpc/nexus_take_invitation",{method:"POST",headers,body:JSON.stringify({p_hash:hash,p_alias:p.alias})});
  if(!claim.ok)return reply(503,{error:"invite_service"});
  const rows=await claim.json();if(!Array.isArray(rows)||rows.length!==1)return reply(403,{error:"invite_invalid_or_used"});
  const email=p.alias+"@nexus.invalid";
