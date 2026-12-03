@@ -22,3 +22,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v test_app
+      - run: python -m unittest -v test_native
