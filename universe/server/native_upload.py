@@ -62,7 +62,8 @@ def install(app, conn, root, media, genres, allowed_text, attempt, day):
     @bp.post("/login")
     def login():
         on();p=data()
-        alias=string(p,"alias",24);password=string(p,"password",128)
+        alias=string(p,"alias",24);password=p.get("password","")
+        if not isinstance(password,str) or not 1<=len(password)<=128: abort(400)
         if not re.fullmatch(r"[A-Za-z0-9_-]{3,24}",alias) or not attempt(alias): abort(429)
         with conn() as d:
             row=d.execute("SELECT id,password FROM users WHERE alias=?",(alias,)).fetchone()
@@ -83,7 +84,7 @@ def install(app, conn, root, media, genres, allowed_text, attempt, day):
     @bp.post("/uploads")
     def begin():
         on();p=data();kind=p.get("kind")
-        if kind not in LIMITS: abort(400)
+        if not isinstance(kind,str) or kind not in LIMITS: abort(400)
         title,body,genre=metadata(p,kind);size=p.get("size");digest=p.get("sha256")
         if type(size) is not int or not 1<=size<=LIMITS[kind] or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest): abort(400)
         with conn() as d:
