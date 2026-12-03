@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "source": "Nexus Editorial - original sample content",
+  "items": [
+    {
+      "id": "N0001",
+      "date": "2026-12-01",
+      "kind": "short",
+      "genre": "Ciencia ficcion",
+      "title": "El mensaje del futuro",
+      "author": "Nexus Editorial",
+      "body": "La pantalla llevaba apagada tres años. Una noche apareció una frase: «No enciendas la luz». Vera se acercó al teclado. Escribió: «¿Quién eres?». La respuesta llegó antes de que terminara de teclear: «Tú, mañana»."
+    },
+    {
+      "id": "N0002",
+      "date": "2026-12-01",
+      "kind": "book",
+      "genre": "Misterio",
+      "title": "El secreto del faro",
+      "author": "Nexus Editorial",
+      "body": "Capítulo 1. La señal\n\nEn la costa, un faro se encendía incluso cuando no había electricidad. Ada decidió investigar. Llevaba una libreta, una linterna y una pregunta que nadie quería contestar. Al llegar, escuchó un ruido metálico, como si alguien moviera una gran rueda.\n\nCapítulo 2. El diario\n\nDentro encontró un diario de un antiguo guardián. Las páginas describían señales de barcos que ya no existían. El dibujo de una estrella se repetía en cada página. Ada subió las escaleras y descubrió que el techo podía abrirse.\n\nCapítulo 3. La explicación\n\nEl faro tenía un sistema de espejos capaz de reflejar las estrellas. Su creador había construido un refugio y una guía para los navegantes. Ada documentó el hallazgo y pidió ayuda para conservarlo."
+    },
+    {
+      "id": "N0003",
+      "date": "2026-12-02",
+      "kind": "short",
+      "genre": "Tecnologia",
+      "title": "Qué hace un ordenador",
+      "author": "Nexus Editorial",
+      "body": "Un ordenador ejecuta instrucciones. El procesador realiza operaciones, la memoria guarda datos temporales y el almacenamiento conserva archivos. Los tres trabajan juntos para que una idea se convierta en una aplicación."
+    },
+    {
+      "id": "N0004",
+      "date": "2026-12-02",
+      "kind": "book",
+      "genre": "Aventura",
+      "title": "La expedición de cristal",
+      "author": "Nexus Editorial",
+      "body": "Capítulo 1. El mapa\n\nLuna encontró un mapa dibujado en una piedra transparente. Su equipo decidió seguirlo hasta la montaña. La primera pista era una forma que solo aparecía al amanecer.\n\nCapítulo 2. La tormenta\n\nEn el camino aprendieron a observar las huellas, interpretar el clima y trabajar juntos. Cuando llegó la tormenta, construyeron un refugio y esperaron a que el sendero fuera seguro.\n\nCapítulo 3. El tesoro\n\nEl tesoro no era oro. Era un refugio donde generaciones de viajeros habían dejado sus historias para los siguientes exploradores. Luna añadió su propio relato."
+    },
+    {
+      "id": "N0005",
+      "date": "2026-12-02",
+      "kind": "short",
+      "genre": "Ciencia",
+      "title": "El agua que viaja",
+      "author": "Nexus Editorial",
+      "body": "Una gota puede evaporarse, formar parte de una nube y volver a caer en otro lugar. El ciclo del agua conecta el mar, la atmósfera y la tierra, y nos recuerda que cuidar los ríos también es cuidar los océanos."
+    },
+    {
+      "id": "N0006",
+      "date": "2026-12-03",
+      "kind": "short",
+      "genre": "Humor",
+      "title": "El robot de los problemas",
+      "author": "Nexus Editorial",
+      "body": "El robot preguntó por qué un libro de matemáticas estaba triste. Su amigo dijo: «Porque tenía demasiados problemas». El robot abrió una calculadora y respondió: «Puedo resolverlos»."
+    },
+    {
+      "id": "N0007",
+      "date": "2026-12-03",
+      "kind": "short",
+      "genre": "Tecnologia",
+      "title": "La memoria RAM",
+      "author": "Nexus Editorial",
+      "body": "Imagina una mesa de trabajo. Cuanto más espacio tiene, más proyectos puedes abrir a la vez. La RAM se parece a esa mesa: guarda temporalmente la información que necesitan los programas."
+    },
+    {
+      "id": "N0008",
+      "date": "2026-12-03",
+      "kind": "short",
+      "genre": "Ciencia ficcion",
+      "title": "La ciudad silenciosa",
+      "author": "Nexus Editorial",
+      "body": "En la ciudad todos los relojes se detuvieron durante un segundo. Solo una niña lo notó: el reloj de su abuelo siguió andando. Decidió dibujar el instante perdido en un cuaderno."
+    },
+    {
+      "id": "N0009",
+      "date": "2026-12-03",
+      "kind": "book",
+      "genre": "Ciencia ficcion",
+      "title": "El jardín de las estrellas",
+      "author": "Nexus Editorial",
+      "body": "Capítulo 1. Semillas\n\nEn una estación espacial, un equipo de jóvenes científicos cuidaba un jardín experimental. Una planta creció de forma inesperada cuando orientaron su lámpara hacia la ventana.\n\nCapítulo 2. Datos\n\nEn vez de inventar una explicación, anotaron la luz, la temperatura y el agua de cada maceta. Compararon muestras y descubrieron que una válvula dejaba pasar más agua de la prevista.\n\nCapítulo 3. Raíces\n\nRepararon la válvula y compartieron sus resultados. El jardín se convirtió en un lugar para aprender a hacer preguntas, medir con cuidado y colaborar."
+    },
+    {
+      "id": "N0010",
+      "date": "2026-12-03",
+      "kind": "short",
+      "genre": "Ciencia",
+      "title": "Un segundo de luz",
+      "author": "Nexus Editorial",
+      "body": "La luz viaja aproximadamente 300.000 kilómetros en un segundo en el vacío. Cuando observas una estrella distante, la estás viendo como era cuando su luz comenzó a viajar hacia nosotros."
+    }
+  ]
+}
