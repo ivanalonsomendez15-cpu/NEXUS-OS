@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.3'
+$script:version='4.6.4'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -147,14 +147,14 @@ Add-Command 'video' 'Open an explicitly selected local video in Windows' 'Abrir 
 Add-Command 'exitfeed' 'Clear current feed navigation state' 'Limpiar estado de navegacion del catalogo' 'Universe' { $script:universeQueue=@();$script:universeIndex=0;Paint 'Feed closed / Catalogo cerrado' }
 Add-Command 'upload' 'Create private text PDF TXT or MP4 up to 5 GB from native media studio' 'Crear texto PDF TXT o MP4 hasta 5 GB en biblioteca privada' 'Universe' { Show-NexusUploadCenter }
 Add-Command 'bookedit' 'Open native graphical editor for a private book' 'Abrir editor grafico nativo para libro privado' 'Universe' { Edit-NexusLocalBook $argText }
-Add-Command 'global' 'Open configured hosted community' 'Abrir comunidad alojada configurada' 'Universe' { Open-NexusCommunity }
+Add-Command 'global' 'Read the live public worldwide feed' 'Leer publicaciones mundiales reales de Internet' 'Universe' { Show-NexusWorldFeed }
 Add-Command 'globalsetup' 'Configure and validate trusted hosted HTTPS origin' 'Configurar y validar origen HTTPS alojado de confianza' 'Universe' { Set-NexusCommunityUrl }
 Add-Command 'globalstatus' 'Check actual hosted community service status' 'Comprobar estado real de comunidad alojada' 'Universe' { Show-NexusCommunityStatus }
-Add-Command 'globalvideos' 'Open shared moderated video feed' 'Abrir catalogo compartido de videos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=video' }
-Add-Command 'globalbooks' 'Open shared moderated book catalog' 'Abrir biblioteca compartida moderada' 'Universe' { Open-NexusCommunity '/feed?kind=book' }
-Add-Command 'globalshorts' 'Open shared moderated short-text feed' 'Abrir textos cortos compartidos moderados' 'Universe' { Open-NexusCommunity '/feed?kind=short' }
+Add-Command 'globalvideos' 'Open shared moderated video feed' 'Abrir catalogo compartido de videos moderados' 'Universe' { Show-NexusWorldFeed 'video' }
+Add-Command 'globalbooks' 'Open shared moderated book catalog' 'Abrir biblioteca compartida moderada' 'Universe' { Show-NexusWorldFeed 'book' }
+Add-Command 'globalshorts' 'Open shared moderated short-text feed' 'Abrir textos cortos compartidos moderados' 'Universe' { Show-NexusWorldFeed 'short' }
 Add-Command 'globalpost' 'Create worldwide submission inside Nexus' 'Crear publicacion mundial dentro de Nexus' 'Universe' { Show-NexusUploadCenter }
-Add-Command 'globallogin' 'Open account sign-in page' 'Abrir pagina de inicio de sesion' 'Universe' { Open-NexusCommunity '/login' }
+Add-Command 'globallogin' 'Check native account sign-in and show submissions' 'Comprobar inicio de sesion y publicaciones' 'Universe' { Show-NexusCloudMine }
 Add-Command 'globalsignup' 'Register invited worldwide account without email' 'Registrar cuenta mundial por invitacion sin correo' 'Universe' { Register-NexusCloud }
 Add-Command 'globalai' 'Open integrated local AI instead of a browser' 'Abrir IA local integrada sin navegador' 'Universe' { Show-NexusAI }
 Add-Command 'globalprivacy' 'Open account privacy and recommendations' 'Abrir privacidad y recomendaciones de cuenta' 'Universe' { Open-NexusCommunity '/privacy' }
@@ -1907,6 +1907,7 @@ function Show-NexusUniverseCurrent {
     Write-Host (Convert-NexusPlain $body)
     Paint ('Liked / Me gusta: '+($p.Id -in $pref.Likes)+' | Saved / Guardado: '+($p.Id -in $pref.Saved)) Gray
     if($p.Status -eq 'local-only'){Paint 'PRIVADO / LOCAL ONLY - no publicado globalmente' Yellow}
+    if($p.Status -eq 'online'){Paint 'PUBLICO EN INTERNET / WORLDWIDE' Green}
     if($p.Kind -in @('pdf','video')){Paint ('Abrir archivo / Open: mediaopen '+$p.Id)}
     Paint 'next | prev | like | save | read | upload | reportpost | exitfeed' Gray
 }
@@ -3527,8 +3528,26 @@ function Get-NexusCloudFeed {
         }
     }catch{Paint 'Feed mundial temporalmente no disponible' Yellow}
 }
+
+function Show-NexusWorldFeed($kind='all'){
+    $all=@(Get-NexusCloudFeed)
+    if($kind -ne 'all'){$all=@($all|Where-Object Kind -eq $kind)}
+    $script:universeQueue=$all
+    $script:universeIndex=0
+    Paint ('NEXUS WORLDWIDE | '+$all.Count+' publicaciones publicas recuperadas de Internet')
+    Paint 'No incluye borradores de este ordenador.'
+    if(!$all.Count){Paint 'No hay resultados publicos o no se pudo conectar.' Yellow;return}
+    Show-NexusCatalogTable $all
+    Show-NexusUniverseCurrent
+}
+
 function Get-NexusCloudSession($signup=$false){
-    $alias=(Read-Host 'Alias de cuenta NEXUS (sin correo)').Trim().ToLowerInvariant()
+    $remembered=$null
+    try{$remembered=Read-NexusState 'universe-account.json'}catch{}
+    $defaultAlias=[string]$remembered.Alias
+    $typed=Read-Host ('Alias de cuenta NEXUS (sin correo)'+$(if($defaultAlias){' [Enter: '+$defaultAlias+']'}else{''}))
+    $alias=([string]$typed).Trim().ToLowerInvariant()
+    if(!$alias -and !$signup){$alias=$defaultAlias}
     if($alias -notmatch '^[a-z0-9_-]{3,24}$' -or $alias -match '^nexus'){throw 'Alias invalido'}
     $invite=''
     if($signup){$invite=(Read-Host 'Invitacion privada NX-...').Trim();if($invite -notmatch '^NX-[a-f0-9]{32}$'){throw 'Invitacion invalida'}}
@@ -3538,11 +3557,14 @@ function Get-NexusCloudSession($signup=$false){
         $pw=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
         if($pw.Length -lt 12 -or $pw.Length -gt 128){throw 'Contrasena de 12 a 128 caracteres'}
         if($signup){
+            Paint 'Creando cuenta en Internet...' Gray
             $reg=Invoke-NexusCloud '/functions/v1/nexus-register' 'Post' @{invite=$invite;alias=$alias;password=$pw}
             if($reg.created -ne $true){throw 'Registro no confirmado'}
         }
         $result=Invoke-NexusCloud '/auth/v1/token?grant_type=password' 'Post' @{email=($alias+'@nexus.invalid');password=$pw}
         if(!$result.access_token -or !$result.user.id){throw 'Autenticacion no confirmada'}
+        try{Save-NexusState 'universe-account.json' ([pscustomobject]@{Alias=$alias})}catch{}
+        Paint ('SESION CONFIRMADA: '+$alias) Green
         return $result
     }finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$sec.Dispose();$pw=$null}
 }
@@ -3588,15 +3610,16 @@ function Send-NexusCloudPublication($id){
     if(!$p){Paint 'Borrador no encontrado' Yellow;return}
     if($file -and $p.Bytes -gt 25000000){Paint 'Limite ONLINE gratuito: 25 MB. El original de hasta 5 GB sigue en tu equipo.' Yellow;return}
     if(!(Confirm-Nexus 'Enviar a revision mundial? Solo contenido propio/autorizado, sin datos personales ni material inapropiado.')){return}
-    $session=$null;$publicationId='';$created=$false
+    $session=$null;$publicationId='';$created=$false;$received=$false;$stage='cuenta'
     try{
-        Paint '1. Iniciar sesion con una cuenta Nexus existente'
-        Paint '2. Crear cuenta con invitacion y continuar publicando'
-        $choice=Read-Host 'Opcion (Enter = 1)'
-        if($choice -and $choice -notin @('1','2')){return}
+        Paint '1. Ya tengo cuenta NEXUS'
+        Paint '2. Es mi primera vez (crear cuenta con invitacion)'
+        $choice=Read-Host 'Escribe 2 si nunca has creado una cuenta; 1 si ya tienes una'
+        if($choice -notin @('1','2')){Paint ('Envio cancelado. Tu borrador: '+$id) Yellow;return}
         $session=Get-NexusCloudSession ($choice -eq '2')
         $alias=([string]$session.user.email).Split('@')[0]
         if(!$session.access_token -or !$session.user.id){throw 'Cuenta no autenticada'}
+        $stage='envio de publicacion'
         $publicationId=[guid]::NewGuid().ToString()
         $row=@{id=$publicationId;alias=$alias;title=$p.Title;body=[string]$p.Body;kind=$p.Kind;genre=$p.Genre;original=$true}
         if($file){
@@ -3606,18 +3629,46 @@ function Send-NexusCloudPublication($id){
         $null=Invoke-NexusCloud '/rest/v1/nexus_posts' 'Post' $row $session.access_token
         $created=$true
         if($file){
+            $stage='subida de archivo'
             $mime=if($p.Kind -eq 'pdf'){'application/pdf'}else{'video/mp4'}
             $h=@{apikey=$script:cloudKey;Authorization=('Bearer '+$session.access_token);'x-upsert'='false'}
             $null=Invoke-RestMethod -Uri ($script:cloudUrl+'/storage/v1/object/nexus-media/'+$row.media_path) -Headers $h -Method Post -ContentType $mime -InFile $file -TimeoutSec 180 -MaximumRedirection 0 -ErrorAction Stop
         }
+        $stage='verificacion del servidor'
         $confirmed=@(Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId+'&select=id,status,title') 'Get' $null $session.access_token)
         if($confirmed.Count -ne 1 -or $confirmed[0].id -ne $publicationId -or $confirmed[0].status -ne 'pending'){throw 'Servidor no confirma el registro'}
-        Paint ('RECIBIDO EN INTERNET - PENDIENTE DE REVISION: G'+([guid]$publicationId).ToString('N')) Green
-        Paint 'Sera visible para otros usuarios despues de la aprobacion.'
+        $received=$true
+        $publicId='G'+([guid]$publicationId).ToString('N')
+        Paint ('RECIBIDO EN INTERNET - PENDIENTE DE REVISION: '+$publicId) Green
+        Paint 'Aun NO es publico. globalmine permite comprobar su estado.' Yellow
+        if($session.user.app_metadata.nexus_moderator -eq $true -and !$file){
+            Paint 'REVISION DEL MODERADOR:'
+            Paint (Convert-NexusPlain $p.Title)
+            Write-Host (Convert-NexusPlain $p.Body)
+            if(Confirm-Nexus 'Has revisado el texto completo y confirmas que puede ser publico (sin datos personales ni contenido inapropiado)?'){
+                $stage='aprobacion'
+                $null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId+'&status=eq.pending') 'Patch' @{status='approved'} $session.access_token
+                $stage='lectura publica'
+                $publicCheck=@(Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId+'&status=eq.approved&select=id,status,title'))
+                if($publicCheck.Count -eq 1 -and $publicCheck[0].id -eq $publicationId -and $publicCheck[0].status -eq 'approved'){
+                    Paint ('PUBLICADO EN INTERNET Y VERIFICADO COMO VISITANTE: '+$publicId) Green
+                    Paint 'En cualquier otro ordenador actualizado escribe global.'
+                }else{Paint 'Aprobacion no verificada publicamente. Comprueba globalmine.' Yellow}
+            }
+        }elseif($file){Paint 'Los archivos requieren revision completa antes de hacerse publicos.' Yellow}
+        Paint 'Para revisar pendientes: globalmoderate (cuenta moderadora).' Gray
     }catch{
-        if($created -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId) 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
+        if($created -and !$received -and $stage -eq 'subida de archivo' -and $session.access_token){try{$null=Invoke-NexusCloud ('/rest/v1/nexus_posts?id=eq.'+$publicationId+'&status=eq.pending') 'Patch' @{status='withdrawn'} $session.access_token}catch{}}
         $http='';try{$http=[int]$_.Exception.Response.StatusCode}catch{}
-        Paint ('Envio no confirmado. Borrador conservado: '+$id+' | HTTP '+$http) Yellow
+        if($script:homeRequested){throw}
+        Paint ('Fallo en '+$stage+' | HTTP '+$http+' | borrador: '+$id) Yellow
+        if($publicationId){Paint ('ID remoto: '+$publicationId+' - comprueba globalmine antes de repetir.') Yellow}
+        try{
+            $serverError=$_.ErrorDetails.Message|ConvertFrom-Json
+            $code=[string]$(if($serverError.error_code){$serverError.error_code}elseif($serverError.code){$serverError.code}else{$serverError.error})
+            if($code -match '^[a-zA-Z0-9_-]{1,80}$'){Paint ('Codigo del servidor: '+$code) Yellow}
+        }catch{}
+        if($received){Paint 'El envio ya fue recibido; el fallo posterior no borra la publicacion.' Yellow}
         if($http -in @(400,401,403)){Paint 'Comprueba alias, contrasena e invitacion. No necesitas correo.' Yellow}
         elseif($http -eq 429){Paint 'Limite de solicitudes alcanzado. Reintenta mas tarde.' Yellow}
         else{Paint 'Comprueba la conexion y vuelve a ejecutar publish con el ID anterior.' Yellow}
