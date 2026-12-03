@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='3.3'
+$script:version='3.4'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -44,7 +44,7 @@ Add-Command 'wreport' 'Export measured network diagnosis to a local report' 'Exp
 Add-Command 'wreset' 'Renew selected local DHCP interface with consent' 'Renovar DHCP de interfaz local elegida con permiso' 'Repair' { Invoke-NexusDhcpRenew }
 Add-Command 'dnsflush' 'Clear local DNS cache after explicit consent' 'Vaciar cache DNS local tras consentimiento explicito' 'Repair' { Invoke-NexusFlush }
 Add-Command 'router' 'Show gateway and open authorized router admin page with consent' 'Mostrar puerta de enlace y abrir administracion autorizada con permiso' 'Router' { Open-NexusRouter }
-Add-Command 'rinfo' 'Show active gateway and measured response' 'Mostrar puerta de enlace activa y respuesta medida' 'Router' { Show-NexusRouter }
+Add-Command 'rinfo' 'Show gateway and optional authenticated OpenWrt information' 'Mostrar puerta de enlace e informacion OpenWrt autenticada opcional' 'Router' { Show-NexusRouter; if(Confirm-Nexus 'Query an owned OpenWrt router? / Consultar router OpenWrt propio?'){Show-NexusOpenWrt 'info'} }
 Add-Command 'rhealth' 'Separate probable local, upstream and DNS faults' 'Distinguir posibles fallos locales, externos y DNS' 'Router' { Show-NexusNetwork 8 }
 Add-Command 'ropt' 'Provide measured router tuning recommendations' 'Proporcionar recomendaciones de ajuste del router basadas en mediciones' 'Router' { Show-NexusChannels; Show-NexusNetwork 5 }
 Add-Command 'rboost' 'Recommend router placement and channel changes' 'Recomendar ubicacion y canales del router' 'Router' { Show-NexusChannels; Paint 'Use Ethernet for comparison; place router high and unobstructed / Compara por cable; coloca el router alto y despejado.' }
@@ -54,7 +54,7 @@ Add-Command 'rqos' 'Assess latency and open authorized QoS settings' 'Evaluar la
 Add-Command 'rdevices' 'Show cached local neighbors and offer router client list access' 'Mostrar vecinos locales y ofrecer acceso a lista del router' 'Router' { Get-NetNeighbor -AddressFamily IPv4 | Where-Object {$_.State -in @('Reachable','Stale','Delay','Probe')} | Select-Object InterfaceAlias,IPAddress,State | Format-Table | Out-Host; Show-NexusRouterTask 'devices' }
 Add-Command 'rbackup' 'Open authorized router interface for vendor backup' 'Abrir interfaz autorizada para copia del fabricante' 'Router' { Show-NexusRouterTask 'backup' }
 Add-Command 'rfirmware' 'Open authorized router interface for vendor firmware check' 'Abrir interfaz autorizada para comprobar firmware del fabricante' 'Router' { Show-NexusRouterTask 'firmware' }
-Add-Command 'rrestart' 'Open authorized router interface for a manual reboot' 'Abrir interfaz autorizada del router para reinicio manual' 'Router' { Show-NexusRouterTask 'restart' }
+Add-Command 'rrestart' 'Offer authenticated OpenWrt reboot or manual vendor controls' 'Ofrecer reinicio autenticado OpenWrt o controles manuales' 'Router' { if(Confirm-Nexus 'Use OpenWrt SSH on your own router? / Usar SSH OpenWrt en tu router propio?'){Show-NexusOpenWrt 'reboot'}else{Show-NexusRouterTask 'restart'} }
 Add-Command 'health' 'Combine resource and recent event diagnostics' 'Combinar diagnostico de recursos y eventos recientes' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'deephealth' 'Combine resource, storage and event diagnostics' 'Combinar diagnostico de recursos, almacenamiento y eventos' 'Smart' { Show-NexusHealth; Show-NexusCrashes }
 Add-Command 'predict' 'Compare measurements against a saved in-session baseline' 'Comparar medidas con una referencia guardada en la sesion' 'Smart' { Compare-NexusBaseline }
@@ -65,7 +65,7 @@ Add-Command 'live' 'Display real CPU RAM and free storage repeatedly' 'Mostrar C
 Add-Command 'autopilot' 'Monitor measured resource thresholds for ten samples' 'Supervisar umbrales de recursos medidos durante diez muestras' 'Performance' { Show-NexusLive 10 }
 Add-Command 'bottle' 'Identify resource pressure without claiming exact game bottlenecks' 'Identificar presion de recursos sin afirmar cuellos exactos de juegos' 'Performance' { Show-NexusBottleneck }
 Add-Command 'fpsboost' 'Find CPU and memory pressure and give gaming recommendations' 'Identificar presion CPU y memoria y recomendar mejoras para juegos' 'Performance' { Show-NexusBottleneck; Show-NexusTop }
-Add-Command 'fps' 'Review CPU RAM and GPU pressure with frame measurement guidance' 'Revisar presion CPU RAM y GPU con guia de medicion de fotogramas' 'Performance' { Show-NexusFrameGuide }
+Add-Command 'fps' 'Analyze resource pressure and optional real frame-time CSV' 'Analizar recursos y CSV opcional de tiempos reales de fotogramas' 'Performance' { Show-NexusFrameGuide; if(Confirm-Nexus 'Import measured frame times? / Importar tiempos medidos?'){Show-NexusFrameCsv} }
 Add-Command 'boost' 'Measure performance and offer a reversible power adjustment' 'Medir rendimiento y ofrecer ajuste reversible de energia' 'Performance' { Show-NexusHealth; Show-NexusTop; Invoke-NexusGaming }
 Add-Command 'gaming' 'Measure resource pressure and select an existing power plan' 'Medir presion de recursos y elegir plan de energia existente' 'Performance' { Invoke-NexusGaming }
 Add-Command 'bench' 'Run a short measured CPU calculation benchmark' 'Ejecutar prueba breve y medida de calculo CPU' 'Performance' { Invoke-NexusBench }
@@ -75,9 +75,9 @@ Add-Command 'autofix' 'Diagnose and offer confirmed targeted repairs' 'Diagnosti
 Add-Command 'ultimate' 'Run integrated extended diagnostics' 'Ejecutar diagnostico integrado ampliado' 'Smart' { Invoke-NexusAuto; Show-NexusChannels; Show-NexusCrashes; Show-NexusTop }
 Add-Command 'clean' 'Preview and move old temporary files to recovery folder' 'Previsualizar y mover temporales antiguos a recuperacion' 'Performance' { Invoke-NexusClean }
 Add-Command 'rollback' 'Offer rollback of temporary moves Wi-Fi power and power plan' 'Ofrecer restauracion de temporales energia Wi-Fi y plan de energia' 'Repair' { Undo-NexusClean; Undo-NexusWifiTune; Undo-NexusSavedPower }
-Add-Command 'security' 'Review protection and local connection ownership' 'Revisar proteccion y propietarios de conexiones locales' 'Security' { Show-NexusSecurity; Show-NexusConnectionReview }
+Add-Command 'security' 'Review protection connections and optional pending updates' 'Revisar proteccion conexiones y actualizaciones opcionales' 'Security' { Show-NexusSecurity; Show-NexusConnectionReview; Show-NexusPending }
 Add-Command 'netmap' 'Draw local PC to gateway to public test endpoint status' 'Dibujar estado PC a puerta de enlace a destino publico de prueba' 'WiFi' { Show-NexusTopology }
-Add-Command 'remote' 'Launch visible consent-based Windows remote assistance' 'Abrir asistencia remota de Windows visible y consentida' 'Security' { Show-NexusSupport }
+Add-Command 'remote' 'Offer authenticated domain diagnostics or interactive support' 'Ofrecer diagnostico autenticado de dominio o asistencia interactiva' 'Security' { if(Confirm-Nexus 'Read health of an authorized domain PC? / Leer salud de PC de dominio autorizado?'){Show-NexusRemoteHealth}else{Show-NexusSupport} }
 Add-Command 'report' 'Export combined local diagnostic results after confirmation' 'Exportar resultados locales combinados tras confirmacion' 'Smart' { Save-NexusReport 'combined' }
 Add-Command 'history' 'Show commands entered in the current session' 'Mostrar comandos introducidos en la sesion actual' 'Core' { $script:history | Select-Object -Last 25 }
 Add-Command 'latency' 'Measure internet and gateway latency distributions' 'Medir distribuciones de latencia de Internet y puerta de enlace' 'WiFi' { Show-NexusStability 15 }
@@ -98,7 +98,7 @@ Add-Command 'hash' 'Calculate SHA256 of a user-selected local file' 'Calcular SH
 Add-Command 'cleanundo' 'Restore temporary files moved by Nexus in this session' 'Restaurar temporales movidos por Nexus en esta sesion' 'Repair' { Undo-NexusClean }
 Add-Command 'pending' 'Check applicable Windows updates without installing' 'Consultar actualizaciones aplicables sin instalar' 'Security' { Show-NexusPending }
 Add-Command 'connreview' 'Review local established connections and process owners' 'Revisar conexiones locales establecidas y sus procesos' 'Security' { Show-NexusConnectionReview }
-Add-Command 'update' 'Check published Nexus version without executing downloads' 'Consultar version publicada de Nexus sin ejecutar descargas' 'Core' { Show-NexusUpdateInfo }
+Add-Command 'update' 'Verify and stage newer release for explicit review' 'Verificar y guardar version nueva para revision explicita' 'Core' { Invoke-NexusStageUpdate }
 Add-Command 'traffic' 'Measure current network adapter traffic' 'Medir trafico actual de adaptadores' 'WiFi' { Show-NexusThroughput }
 Add-Command 'panel' 'Open native graphical Matrix dashboard with measured telemetry' 'Abrir panel grafico Matrix nativo con telemetria medida' 'Core' { Show-NexusPanel }
 Add-Command 'waudit' 'Review wireless driver and power capabilities' 'Revisar capacidades de controlador y energia Wi-Fi' 'WiFi' { Show-NexusWifiAudit }
@@ -107,6 +107,13 @@ Add-Command 'backups' 'Show saved rollback records' 'Mostrar registros de restau
 Add-Command 'compreport' 'Save measured before and after comparison locally' 'Guardar comparacion medida antes y despues en local' 'Performance' { Save-NexusComparison }
 Add-Command 'moduleset' 'Show actual module capabilities and known limitations' 'Mostrar capacidades reales y limitaciones conocidas' 'Core' { Show-NexusCapabilities }
 Add-Command 'lang' 'Choose language of help and command descriptions' 'Elegir idioma de ayuda y descripciones' 'Core' { Paint 'Usage / Uso: lang es | en | both' }
+Add-Command 'rboard' 'Read OpenWrt model firmware and resource status via existing SSH' 'Leer modelo firmware y recursos OpenWrt por SSH existente' 'Router' { Show-NexusOpenWrt 'info' }
+Add-Command 'rradios' 'Read OpenWrt channel band and width without reading credentials' 'Leer canal banda y ancho OpenWrt sin leer credenciales' 'Router' { Show-NexusOpenWrt 'radios' }
+Add-Command 'rhealthpc' 'Read authorized remote Windows resource metrics using Kerberos' 'Leer recursos Windows remotos autorizados mediante Kerberos' 'Security' { Show-NexusRemoteHealth }
+Add-Command 'frames' 'Compute FPS and frame-time statistics from measured local CSV' 'Calcular FPS y tiempos desde CSV local medido' 'Performance' { Show-NexusFrameCsv }
+Add-Command 'selftest' 'Run catalog and pure calculation checks without changing system' 'Ejecutar pruebas de catalogo y calculos sin cambiar sistema' 'Core' { Invoke-NexusSelfTest }
+Add-Command 'release' 'Check available published version without saving files' 'Consultar version publicada sin guardar archivos' 'Core' { Show-NexusUpdateInfo }
+Add-Command 'rsupport' 'Open interactive remote support with visible consent' 'Abrir asistencia remota interactiva con permiso visible' 'Security' { Show-NexusSupport }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -611,7 +618,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=83
+$script:advancedCount=90
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -1396,12 +1403,127 @@ function Show-NexusCapabilities {
     @(
         [pscustomobject]@{Module='Local diagnostics';State='Implemented / Programado'}
         [pscustomobject]@{Module='Wi-Fi repair';State='DNS, DHCP, adapter power with rollback'}
-        [pscustomobject]@{Module='Router';State='Measurements + official admin UI; no model-specific API'}
-        [pscustomobject]@{Module='Remote';State='Interactive Quick Assist; no custom agent'}
-        [pscustomobject]@{Module='Update';State='Check only; manual review and launch'}
-        [pscustomobject]@{Module='FPS';State='Resource indicators, not frame capture'}
+        [pscustomobject]@{Module='Router';State='OpenWrt authenticated board/radio/reboot; other settings vendor UI'}
+        [pscustomobject]@{Module='Remote';State='Kerberos read-only health + interactive Quick Assist'}
+        [pscustomobject]@{Module='Update';State='Verified download staged separately; manual review and launch'}
+        [pscustomobject]@{Module='FPS';State='Measured CSV frame statistics; no live capture'}
         [pscustomobject]@{Module='Runtime verification';State='Requires Windows test / Requiere prueba Windows'}
     )|Format-Table -Wrap
+}
+
+
+function Get-NexusRelease {
+    $uri='https://api.github.com/repos/ivanalonsomendez15-cpu/NEXUS-OS/contents/NEXUS_MATRIX.cmd?ref=main'
+    $meta=Invoke-RestMethod -Uri $uri -Headers @{'User-Agent'='NexusMatrix';Accept='application/vnd.github+json'} -TimeoutSec 20
+    if($meta.encoding -ne 'base64' -or $meta.type -ne 'file' -or $meta.size -gt 1000000){throw 'Unsupported release response'}
+    $bytes=[Convert]::FromBase64String($meta.content)
+    if($bytes.Length -ne $meta.size){throw 'Release length mismatch'}
+    $head=[Text.Encoding]::ASCII.GetBytes('blob '+$bytes.Length+[char]0)
+    $sha=[Security.Cryptography.SHA1]::Create()
+    try{$gitHash=([BitConverter]::ToString($sha.ComputeHash([byte[]]($head+$bytes)))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+    if($gitHash -ne $meta.sha){throw 'Git blob hash mismatch'}
+    $code=[Text.Encoding]::UTF8.GetString($bytes)
+    $mark=[regex]::Match($code,'(?m)^# NEXUS_PAYLOAD\r?$')
+    $ver=[regex]::Match($code,"(?m)^\x24script:version='([0-9.]+)'")
+    if(!$mark.Success -or !$ver.Success){throw 'Release structure invalid'}
+    $tokens=$null;$errors=$null
+    [void][Management.Automation.Language.Parser]::ParseInput($code.Substring($mark.Index),[ref]$tokens,[ref]$errors)
+    if($errors.Count){throw ('Release parser errors: '+$errors.Count)}
+    [pscustomobject]@{Version=$ver.Groups[1].Value;Bytes=$bytes;Blob=$gitHash}
+}
+function Invoke-NexusStageUpdate {
+    $release=Get-NexusRelease
+    Paint ('Current / Actual: '+$script:version+' | Published / Publicada: '+$release.Version)
+    if([version]$release.Version -le [version]$script:version){Paint 'Already current / Ya actualizado';return}
+    if(!(Confirm-Nexus 'Save the validated release as a separate file for review? It will not run automatically / Guardar version validada aparte para revision? No se ejecutara automaticamente.')){return}
+    [void](New-Item -ItemType Directory -Path $script:settingsPath -Force)
+    $dest=Join-Path $script:settingsPath ('NEXUS-'+$release.Version+'.cmd')
+    if(Test-Path -LiteralPath $dest){Paint ('File already exists / Archivo existente: '+$dest) Yellow;return}
+    [IO.File]::WriteAllBytes($dest,[byte[]]$release.Bytes)
+    Paint ('Saved / Guardado: '+$dest)
+    Get-FileHash -LiteralPath $dest -Algorithm SHA256|Format-List
+    Paint 'Git blob verified against HTTPS API, not an independent code signature. Review before running / Blob Git comprobado con API HTTPS, no firma independiente. Revisa antes de ejecutar.' Gray
+}
+function Show-NexusRemoteHealth {
+    $target=(Read-Host 'Authorized domain PC DNS name / Nombre DNS del PC de dominio autorizado').Trim()
+    if($target -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$' -or $target -match '^\d+\.\d+\.\d+\.\d+$' -or $target -match '\.\.'){Paint 'Use an exact DNS hostname / Usa nombre DNS exacto' Yellow;return}
+    if(!(Confirm-Nexus ('Read resource data from authorized '+$target+' using existing Kerberos access? / Leer recursos del equipo autorizado mediante Kerberos existente?'))){return}
+    $session=$null
+    try{
+        $session=New-CimSession -ComputerName $target -Authentication Kerberos -OperationTimeoutSec 12 -ErrorAction Stop
+        Get-CimInstance -CimSession $session -ClassName Win32_OperatingSystem -ErrorAction Stop|Select-Object Caption,Version,LastBootUpTime,@{n='RAMUsedPct';e={if($_.TotalVisibleMemorySize){[math]::Round(100*(1-$_.FreePhysicalMemory/$_.TotalVisibleMemorySize),1)}}}|Format-List|Out-Host
+        Get-CimInstance -CimSession $session -ClassName Win32_Processor|Select-Object Name,LoadPercentage,NumberOfCores|Format-Table|Out-Host
+        Get-CimInstance -CimSession $session -ClassName Win32_LogicalDisk -Filter 'DriveType=3'|Select-Object DeviceID,@{n='FreePct';e={if($_.Size){[math]::Round(100*$_.FreeSpace/$_.Size,1)}}}|Format-Table|Out-Host
+        Paint 'Read only; no service or firewall changes / Solo lectura; sin cambios de servicios o cortafuegos.' Gray
+    }catch{Paint ('Existing Kerberos/WinRM access required / Requiere acceso Kerberos/WinRM existente: '+$_.Exception.Message) Yellow}
+    finally{if($session){Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue}}
+}
+function Get-NexusPrivateGateway {
+    $g=Get-NexusGateway
+    $ip=$null
+    if(!$g -or ![Net.IPAddress]::TryParse($g,[ref]$ip)){return}
+    $b=$ip.GetAddressBytes()
+    if($b.Length -eq 4 -and ($b[0] -eq 10 -or ($b[0] -eq 192 -and $b[1] -eq 168) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31))){return $g}
+}
+function Show-NexusOpenWrt($task){
+    $g=Get-NexusPrivateGateway
+    if(!$g){Paint 'Private IPv4 gateway required / Requiere puerta IPv4 privada' Yellow;return}
+    if(!(Get-Command ssh.exe -ErrorAction SilentlyContinue)){Paint 'Windows OpenSSH client is not available / Cliente OpenSSH de Windows no disponible' Yellow;return}
+    Paint 'Only for your own OpenWrt router with SSH already configured. Confirm the normal host fingerprint / Solo router OpenWrt propio con SSH ya configurado. Comprueba huella del servidor.' Gray
+    if(!(Confirm-Nexus ('Use existing authenticated SSH access to your OpenWrt gateway '+$g+'? / Usar acceso SSH autenticado existente a tu router?'))){return}
+    $target='root@'+$g
+    if($task -eq 'info'){
+        & ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes $target 'test -f /etc/openwrt_release && ubus call system board && ubus call system info'
+        if($LASTEXITCODE -ne 0){Paint 'SSH or OpenWrt check failed / Fallo SSH o comprobacion OpenWrt' Yellow}
+    }elseif($task -eq 'radios'){
+        # Query only channel/band settings; never export wireless keys or entire wireless config.
+        & ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes $target 'test -f /etc/openwrt_release && uci show wireless | grep -E "\.(channel|band|htmode)="'
+        if($LASTEXITCODE -ne 0){Paint 'Radio information unavailable / Informacion de radios no disponible' Yellow}
+    }elseif($task -eq 'reboot'){
+        Paint 'Use an Ethernet connection and notify everyone first. Reboot interrupts Internet / Usa Ethernet y avisa antes. Reiniciar interrumpe Internet.' Yellow
+        if(!(Confirm-Nexus 'Reboot your own OpenWrt router now? / Reiniciar ahora tu propio router OpenWrt?')){return}
+        & ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes $target 'test -f /etc/openwrt_release && reboot'
+        Paint 'Reboot requested; a disconnect is expected. Verify router returns manually / Reinicio solicitado; desconexion esperada. Comprueba retorno manualmente.' Gray
+    }
+}
+function Get-NexusFrameStats($times){
+    $a=@($times|Where-Object {$_ -gt 0 -and $_ -le 10000}|Sort-Object)
+    if($a.Count -lt 2){throw 'At least two valid frame times required / Se requieren dos tiempos validos'}
+    $sum=($a|Measure-Object -Sum).Sum
+    $tail=[math]::Max(1,[int][math]::Ceiling($a.Count*.01))
+    $slow=($a|Select-Object -Last $tail|Measure-Object -Average).Average
+    [pscustomobject]@{Frames=$a.Count;AverageFPS=[math]::Round(1000*$a.Count/$sum,2);SlowestOnePctFPS=[math]::Round(1000/$slow,2);P95FrameMs=[math]::Round($a[[math]::Max(0,[int][math]::Ceiling(.95*$a.Count)-1)],2);MeanFrameMs=[math]::Round($sum/$a.Count,2)}
+}
+function Show-NexusFrameCsv {
+    Paint 'Import existing frame time data, e.g. CSV with MsBetweenPresents or FrameTimeMs. No capture or invented FPS / Importa tiempos existentes; sin captura ni FPS inventados.'
+    $file=Read-Host 'Local CSV path / Ruta CSV local'
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){return}
+    $item=Get-Item -LiteralPath $file
+    if($item.Extension -ne '.csv' -or $item.Length -gt 30000000){Paint 'Use a CSV up to 30 MB / Usa CSV hasta 30 MB' Yellow;return}
+    $data=@(Import-Csv -LiteralPath $file|Select-Object -First 500000)
+    if(!$data.Count){Paint 'CSV empty / CSV vacio' Yellow;return}
+    $col=@('MsBetweenPresents','FrameTimeMs','frametime_ms')|Where-Object {$data[0].PSObject.Properties.Name -contains $_}|Select-Object -First 1
+    if(!$col){Paint 'No recognized millisecond column / Sin columna en milisegundos reconocida' Yellow;return}
+    $vals=foreach($row in $data){
+        $n=0.0
+        if([double]::TryParse([string]$row.$col,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$n)){$n}
+    }
+    Get-NexusFrameStats $vals|Format-List
+    Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
+}
+function Invoke-NexusSelfTest {
+    $expected=590
+    $checks=[ordered]@{
+        Catalog=($script:catalog.Count -eq $expected)
+        Unique=($script:lookup.Count -eq $expected)
+        Bilingual=(@($script:catalog|Where-Object {!$_.EN -or !$_.ES}).Count -eq 0)
+        FrameMath=((Get-NexusFrameStats @(10,10,10,10)).AverageFPS -eq 100)
+        Gauge=((Format-NexusGauge 'CPU' 50 10) -match '#####\.\.\.\.\.')
+        Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')))
+    }
+    foreach($key in $checks.Keys){Write-Host ('['+$(if($checks[$key]){'PASS'}else{'FAIL'})+'] '+$key)}
+    if($checks.Values -contains $false){throw 'Self-test failed'}
+    Write-Host '[OK] Non-destructive self-tests passed / Pruebas no destructivas superadas'
 }
 
 function Get-RainLine($width) {
@@ -1567,6 +1689,7 @@ function Invoke-Calc($argText){
     $op=$Matches[2];$b=[double]::Parse($Matches[3],[Globalization.CultureInfo]::InvariantCulture)
     switch($op){'+'{$a+$b};'-'{$a-$b};'*'{$a*$b};'/'{if($b -eq 0){Paint 'Cannot divide by zero / Division por cero' Yellow}else{$a/$b}}}
 }
+if($env:NEXUS_MODE -eq '--selftest'){Invoke-NexusSelfTest;return}
 $oldFg=$Host.UI.RawUI.ForegroundColor
 $oldBg=$Host.UI.RawUI.BackgroundColor
 $oldTitle=$Host.UI.RawUI.WindowTitle
@@ -1574,7 +1697,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 583 -or $script:lookup.Count -ne 583){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 590 -or $script:lookup.Count -ne 590){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
