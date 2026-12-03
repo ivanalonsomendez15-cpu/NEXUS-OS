@@ -1607,6 +1607,7 @@ function Invoke-NexusSelfTest {
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        MediaCopy=(Test-NexusMediaCopy)
         MediaLimits=((Get-NexusAssetLimit '.mp4') -eq [long]5000000000 -and (Get-NexusAssetLimit '.pdf') -eq [long]100000000 -and (Get-NexusAssetLimit '.exe') -eq 0)
         HomeSignal=(Test-NexusHomeRequest ([System.OperationCanceledException]::new('NEXUS_RETURN_HOME')))
         AiInput=((Get-NexusAiInputAction 'Hola') -eq 'message' -and (Get-NexusAiInputAction '') -eq 'empty' -and (Get-NexusAiInputAction '/setup') -eq 'setup' -and (Get-NexusAiInputAction '/exit') -eq 'exit')
@@ -1892,10 +1893,10 @@ function Move-NexusUniverse($delta){
 }
 function Show-NexusShorts {
     Show-NexusUniverseFeed 'short'
-    if(!$script:universeQueue.Count){return}
+    if(!$script:universeQueue.Count){Paint 'No hay shorts. Ejecuta upload para crear uno.';return}
     Add-Type -AssemblyName System.Windows.Forms,System.Drawing
     $form=New-Object Windows.Forms.Form
-    $form.Text='NEXUS SHORTS // READING'
+    $form.Text='NEXUS SHORTS // READING & VIDEO'
     $form.ClientSize=New-Object Drawing.Size(360,640)
     $form.MinimumSize=$form.Size
     $form.StartPosition='CenterScreen'
@@ -1913,23 +1914,28 @@ function Show-NexusShorts {
     $next=New-Object Windows.Forms.Button
     $next.Text='Siguiente';$next.SetBounds(190,545,152,42)
     $close=New-Object Windows.Forms.Button
-    $close.Text='Volver / Back';$close.SetBounds(18,593,324,30)
-    $form.Controls.AddRange(@($title,$info,$body,$prev,$next,$close))
-    $ctx=[pscustomobject]@{Items=@($script:universeQueue);Index=0}
+    $close.Text='Inicio (F12)';$close.SetBounds(18,593,100,30)
+    $create=New-Object Windows.Forms.Button;$create.Text='Crear / subir';$create.SetBounds(125,593,105,30)
+    $open=New-Object Windows.Forms.Button;$open.Text='Abrir archivo';$open.SetBounds(237,593,105,30)
+    $form.Controls.AddRange(@($title,$info,$body,$prev,$next,$close,$create,$open))
+    $ctx=[pscustomobject]@{Items=@($script:universeQueue);Index=0;Selected=''}
     $render={
         $p=$ctx.Items[$ctx.Index]
         $title.Text=$p.Title
         $info.Text=($ctx.Index+1).ToString()+'/'+$ctx.Items.Count+' | '+$p.Id+' | '+$p.Genre
-        $body.Text=$p.Body
+        $body.Text=$p.Body+$(if($p.Status -eq 'local-only'){[Environment]::NewLine+[Environment]::NewLine+'PRIVADO - solo este equipo'}else{''})
+        $open.Enabled=($p.Kind -in @('video','pdf'))
         $prev.Enabled=($ctx.Index -gt 0);$next.Enabled=($ctx.Index -lt $ctx.Items.Count-1)
     }.GetNewClosure()
     $prev.Add_Click({if($ctx.Index -gt 0){$ctx.Index--; & $render}}.GetNewClosure())
     $next.Add_Click({if($ctx.Index -lt $ctx.Items.Count-1){$ctx.Index++; & $render}}.GetNewClosure())
     $close.Add_Click({$form.Close()}.GetNewClosure())
+    $create.Add_Click({$ctx.Selected='upload';$form.Close()}.GetNewClosure())
+    $open.Add_Click({$p=$ctx.Items[$ctx.Index];if($p.Id -match '^M[a-f0-9]{32}$'){$ctx.Selected='mediaopen '+$p.Id;$form.Close()}}.GetNewClosure())
     $form.KeyPreview=$true
     $form.Add_KeyDown({param($sender,$event)if($event.KeyCode -in @([Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::F12)){$form.Close()}}.GetNewClosure())
     & $render
-    try{[void]$form.ShowDialog();$script:universeIndex=$ctx.Index}finally{$form.Dispose()}
+    try{[void]$form.ShowDialog();$script:universeIndex=$ctx.Index;if($ctx.Selected){$script:queuedCommand=$ctx.Selected}}finally{$form.Dispose()}
 }
 function Find-NexusUniverse($query){
     $items=@(Get-NexusMediaFeed)
@@ -2966,7 +2972,7 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
     $forge.Add_Click({& $choose 'bookforge'}.GetNewClosure())
     if(!$Test){& $reloadBooks}
     # SHARED EDITORIAL FEED (explicitly read-only, cached from GitHub)
-    $feed=& $makeLayout 'feed' @(48,54,48,-1,56,35)
+    $feed=& $makeLayout 'feed' @(48,54,48,-1,100,35)
     $fh=& $makeLabel 'DISCOVER  /  EDITORIAL + PRIVADO';$fh.Font=$headline;$fh.ForeColor=$lime;$feed.Controls.Add($fh,0,0)
     $feedBar=& $makeBar;$feed.Controls.Add($feedBar,0,1)
     $refreshFeed=& $makeButton 'CARGAR CATALOGO' 180;$filterFeed=New-Object Windows.Forms.ComboBox;$filterFeed.Width=180;$filterFeed.DropDownStyle='DropDownList'
@@ -3316,6 +3322,19 @@ function Test-NexusMediaIntegrity($id){
     $h=(Get-FileHash -LiteralPath $p.Path -Algorithm SHA256).Hash
     if($h -eq $p.SHA256){Paint 'SHA256 OK: copia coincide con el original importado'}
     else{Paint 'SHA256 MISMATCH: archivo modificado' Yellow}
+}
+
+
+function Test-NexusMediaCopy {
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('nexus-test-'+[guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $root)
+    try{
+        $source=Join-Path $root 'input.pdf';$dest=Join-Path $root 'copy.pdf'
+        $bytes=[Text.Encoding]::ASCII.GetBytes('%PDF-1.7 synthetic test header only')
+        [IO.File]::WriteAllBytes($source,$bytes)
+        $h=Copy-NexusMedia $source $dest $bytes.Length $null
+        return ((Test-NexusMediaHeader $source '.pdf') -and !(Test-NexusMediaHeader $source '.mp4') -and $h -eq (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -and (Get-Item -LiteralPath $dest).Length -eq $bytes.Length)
+    }finally{Remove-Item -LiteralPath $root -Recurse -Force}
 }
 
 function Get-RainLine($width) {
