@@ -48,7 +48,7 @@ Add-Command 'rinfo' 'Show gateway and optional authenticated OpenWrt information
 Add-Command 'rhealth' 'Separate probable local, upstream and DNS faults' 'Distinguir posibles fallos locales, externos y DNS' 'Router' { Show-NexusNetwork 8 }
 Add-Command 'ropt' 'Provide measured router tuning recommendations' 'Proporcionar recomendaciones de ajuste del router basadas en mediciones' 'Router' { Show-NexusChannels; Show-NexusNetwork 5 }
 Add-Command 'rboost' 'Recommend router placement and channel changes' 'Recomendar ubicacion y canales del router' 'Router' { Show-NexusChannels; Paint 'Use Ethernet for comparison; place router high and unobstructed / Compara por cable; coloca el router alto y despejado.' }
-Add-Command 'rchannel' 'Measure channel overlap and open official router controls' 'Medir solapamiento y abrir controles oficiales del router' 'Router' { Show-NexusRouterTask 'channel' }
+Add-Command 'rchannel' 'Measure overlap and offer reversible OpenWrt 2.4 GHz channel change' 'Medir solapamiento y ofrecer cambio reversible de canal OpenWrt 2,4 GHz' 'Router' { Invoke-NexusRouterChannel }
 Add-Command 'rdns' 'Compare DNS and open authorized router settings' 'Comparar DNS y abrir configuracion autorizada del router' 'Router' { Show-NexusRouterTask 'dns' }
 Add-Command 'rqos' 'Assess latency and open authorized QoS settings' 'Evaluar latencia y abrir ajustes QoS autorizados' 'Router' { Show-NexusRouterTask 'qos' }
 Add-Command 'rdevices' 'Show cached local neighbors and offer router client list access' 'Mostrar vecinos locales y ofrecer acceso a lista del router' 'Router' { Get-NetNeighbor -AddressFamily IPv4 | Where-Object {$_.State -in @('Reachable','Stale','Delay','Probe')} | Select-Object InterfaceAlias,IPAddress,State | Format-Table | Out-Host; Show-NexusRouterTask 'devices' }
@@ -74,7 +74,7 @@ Add-Command 'repair' 'Check integrity and offer authorized Windows file repair' 
 Add-Command 'autofix' 'Diagnose and offer confirmed targeted repairs' 'Diagnosticar y ofrecer reparaciones dirigidas confirmadas' 'Repair' { Invoke-NexusAutoPlus }
 Add-Command 'ultimate' 'Run integrated extended diagnostics' 'Ejecutar diagnostico integrado ampliado' 'Smart' { Invoke-NexusAuto; Show-NexusChannels; Show-NexusCrashes; Show-NexusTop }
 Add-Command 'clean' 'Preview and move old temporary files into persistent recovery' 'Previsualizar y mover temporales antiguos a recuperacion persistente' 'Performance' { Invoke-NexusClean }
-Add-Command 'rollback' 'Offer rollback of temporary moves Wi-Fi power and power plan' 'Ofrecer restauracion de temporales energia Wi-Fi y plan de energia' 'Repair' { Undo-NexusClean; Undo-NexusWifiTune; Undo-NexusSavedPower }
+Add-Command 'rollback' 'Offer rollback of temporary moves Wi-Fi power plan and supported router channel' 'Ofrecer restauracion de temporales energia Wi-Fi plan y canal compatible' 'Repair' { Undo-NexusClean; Undo-NexusWifiTune; Undo-NexusSavedPower; if(Read-NexusState 'router-channel.json'){Undo-NexusRouterChannel} }
 Add-Command 'security' 'Review protection connections and optional pending updates' 'Revisar proteccion conexiones y actualizaciones opcionales' 'Security' { Show-NexusSecurity; Show-NexusConnectionReview; Show-NexusPending }
 Add-Command 'netmap' 'Draw local PC to gateway to public test endpoint status' 'Dibujar estado PC a puerta de enlace a destino publico de prueba' 'WiFi' { Show-NexusTopology }
 Add-Command 'remote' 'Offer authenticated domain diagnostics or interactive support' 'Ofrecer diagnostico autenticado de dominio o asistencia interactiva' 'Security' { if(Confirm-Nexus 'Read health of an authorized domain PC? / Leer salud de PC de dominio autorizado?'){Show-NexusRemoteHealth}else{Show-NexusSupport} }
@@ -116,6 +116,7 @@ Add-Command 'release' 'Check available published version without saving files' '
 Add-Command 'rsupport' 'Open interactive remote support with visible consent' 'Abrir asistencia remota interactiva con permiso visible' 'Security' { Show-NexusSupport }
 Add-Command 'cleanlist' 'List recoverable temporary files and their size' 'Listar temporales recuperables y su tamano' 'Repair' { Show-NexusRecovery }
 Add-Command 'cleanpurge' 'Permanently delete only reviewed Nexus recovery files' 'Eliminar definitivamente solo archivos revisados de recuperacion Nexus' 'Repair' { Invoke-NexusPurge }
+Add-Command 'rundo' 'Restore a saved supported OpenWrt channel change' 'Restaurar cambio de canal OpenWrt compatible guardado' 'Router' { Undo-NexusRouterChannel }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -620,7 +621,7 @@ function Paint($text,$color=$script:tone) { Write-Host $text -ForegroundColor $c
 $script:coverage=New-Object 'System.Collections.Generic.List[object]'
 $script:baseline=$null
 $script:sound=$false
-$script:advancedCount=92
+$script:advancedCount=93
 function Confirm-Nexus($message){
     Paint $message Yellow
     return ((Read-Host 'Type YES / Escribe SI') -in @('YES','SI'))
@@ -1382,7 +1383,7 @@ function Show-NexusSupport {
     Open-NexusAssist
 }
 function Show-NexusBackupStatus {
-    foreach($n in @('wifi-power.json','power-plan.json')){
+    foreach($n in @('wifi-power.json','power-plan.json','router-channel.json')){
         $x=Read-NexusState $n
         if($x){Paint ($n+' : SAVED / GUARDADO');$x|Format-List|Out-Host}else{Paint ($n+' : NONE / SIN COPIA') Gray}
     }
@@ -1416,7 +1417,7 @@ function Show-NexusCapabilities {
     @(
         [pscustomobject]@{Module='Local diagnostics';State='Implemented / Programado'}
         [pscustomobject]@{Module='Wi-Fi repair';State='DNS, DHCP, adapter power with rollback'}
-        [pscustomobject]@{Module='Router';State='OpenWrt authenticated board/radio/reboot; other settings vendor UI'}
+        [pscustomobject]@{Module='Router';State='OpenWrt authenticated board/radio/reboot/channel rollback; other settings vendor UI'}
         [pscustomobject]@{Module='Remote';State='Kerberos read-only health + interactive Quick Assist'}
         [pscustomobject]@{Module='Update';State='Verified download staged separately; manual review and launch'}
         [pscustomobject]@{Module='FPS';State='Measured CSV frame statistics; no live capture'}
@@ -1525,7 +1526,7 @@ function Show-NexusFrameCsv {
     Paint 'Use a single game process and capture stream; mixed streams invalidate interpretation / Usa un solo juego y flujo; mezclar flujos invalida interpretacion.' Gray
 }
 function Invoke-NexusSelfTest {
-    $expected=592
+    $expected=593
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1596,6 +1597,76 @@ function Invoke-NexusPurge {
     }
     Paint ('Deleted / Eliminados: '+$count+' | Bytes: '+$bytes)
     Paint 'Logical bytes removed; actual free space depends on filesystem / Bytes logicos eliminados; espacio real depende del sistema de archivos.' Gray
+}
+
+
+function Get-NexusOwnedOpenWrt {
+    $g=Get-NexusPrivateGateway
+    if(!$g -or !(Get-Command ssh.exe -ErrorAction SilentlyContinue)){Paint 'Private gateway and installed OpenSSH required / Requiere puerta privada y OpenSSH instalado' Yellow;return}
+    if(!(Confirm-Nexus ('Connect to your own OpenWrt gateway '+$g+' with existing SSH access and known host key? / Conectar a tu router OpenWrt propio con SSH y huella conocida?'))){return}
+    $target='root@'+$g
+    $identity=@(& ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 $target 'test -f /etc/openwrt_release && ubus call system board')
+    if($LASTEXITCODE -ne 0){Paint 'Authentication or OpenWrt identification failed / Fallo de autenticacion o identificacion' Yellow;return}
+    try{$board=($identity -join "`n")|ConvertFrom-Json}catch{Paint 'Router identity not recognized / Identidad no reconocida' Yellow;return}
+    if($board.release.distribution -ne 'OpenWrt'){Paint 'Only identified OpenWrt supported / Solo OpenWrt identificado' Yellow;return}
+    Paint ('Router / Router: '+$board.model+' | '+$board.release.version)
+    [pscustomobject]@{Gateway=$g;Target=$target;Model=$board.model}
+}
+function Test-NexusWiredGateway($g){
+    $routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue|Where-Object NextHop -eq $g)
+    if($routes.Count -ne 1){return $false}
+    $a=Get-NetAdapter -InterfaceIndex $routes[0].InterfaceIndex -ErrorAction SilentlyContinue
+    return [bool]($a -and $a.HardwareInterface -and $a.Status -eq 'Up' -and ($a.NdisPhysicalMedium -in @('802.3',14) -or $a.InterfaceType -eq 6) -and $a.InterfaceDescription -notmatch '(?i)wireless|wi-fi|802\.11|wlan')
+}
+function Get-NexusOpenWrtRadio($target,$radio){
+    if($radio -notmatch '^radio[0-7]$'){throw 'Invalid radio'}
+    $output=@(& ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 $target ('test -f /etc/openwrt_release && uci -q get wireless.'+$radio+'.band && uci -q get wireless.'+$radio+'.channel'))
+    if($LASTEXITCODE -ne 0 -or $output.Count -ne 2){throw 'Radio information unavailable'}
+    [pscustomobject]@{Radio=$radio;Band=([string]$output[0]).Trim();Channel=([string]$output[1]).Trim()}
+}
+function Set-NexusOpenWrtChannel($target,$radio,$before,$after){
+    if($radio -notmatch '^radio[0-7]$' -or $before -notmatch '^(auto|[0-9]{1,3})$' -or $after -notmatch '^(auto|[0-9]{1,3})$'){throw 'Invalid channel parameters'}
+    # Refuse unrelated staged edits; only change a known radio's channel.
+    $key='wireless.'+$radio+'.channel'
+    $cmd='test -f /etc/openwrt_release && test -z "$(uci changes wireless)" && test "$(uci -q get '+$key+')" = '+$before+' && uci set '+$key+'='+$after+' && uci commit wireless && wifi reload'
+    & ssh.exe -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 $target $cmd | Out-Host
+    return ($LASTEXITCODE -eq 0)
+}
+function Invoke-NexusRouterChannel {
+    Show-NexusChannels
+    if(!(Confirm-Nexus 'Apply a channel change on your own supported OpenWrt router? / Aplicar cambio de canal en tu router OpenWrt compatible?')){Open-NexusRouter;return}
+    $r=Get-NexusOwnedOpenWrt
+    if(!$r){return}
+    if(!(Test-NexusWiredGateway $r.Gateway)){Paint 'Connect via Ethernet before changing Wi-Fi / Conecta por Ethernet antes de cambiar Wi-Fi' Yellow;return}
+    if(Read-NexusState 'router-channel.json'){Paint 'Existing rollback record; use rundo first / Existe copia; usa rundo primero' Yellow;return}
+    $radio=(Read-Host '2.4 GHz radio identifier (radio0 to radio7) / Identificador radio 2,4 GHz').Trim()
+    if($radio -notmatch '^radio[0-7]$'){return}
+    $old=Get-NexusOpenWrtRadio $r.Target $radio
+    if($old.Band -ne '2g' -or $old.Channel -notmatch '^(auto|[0-9]{1,3})$'){Paint 'Only explicitly identified 2.4 GHz radios supported / Solo radios 2,4 GHz identificadas' Yellow;return}
+    Paint ('Current channel / Canal actual: '+$old.Channel)
+    $new=(Read-Host 'New channel (1, 6, 11) / Nuevo canal').Trim()
+    if($new -notin @('1','6','11') -or $new -eq $old.Channel){return}
+    if(!(Confirm-Nexus ('Change channel '+$old.Channel+' to '+$new+'? Wi-Fi users will briefly disconnect / Cambiar canal? Usuarios Wi-Fi se desconectaran brevemente.'))){return}
+    Save-NexusState 'router-channel.json' ([pscustomobject]@{Gateway=$r.Gateway;Model=$r.Model;Radio=$radio;Previous=$old.Channel;Changed=$new})
+    $ok=Set-NexusOpenWrtChannel $r.Target $radio $old.Channel $new
+    $actual=Get-NexusOpenWrtRadio $r.Target $radio
+    if($ok -and $actual.Channel -eq $new){Paint 'Configuration verified; measure wireless performance again / Configuracion verificada; vuelve a medir Wi-Fi'}else{Paint 'Change not verified; rollback retained / Cambio no verificado; copia conservada' Yellow}
+}
+function Undo-NexusRouterChannel {
+    $record=Read-NexusState 'router-channel.json'
+    if(!$record){Paint 'No saved router channel change / Sin cambio de canal guardado';return}
+    $r=Get-NexusOwnedOpenWrt
+    if(!$r -or $r.Gateway -ne $record.Gateway -or $r.Model -ne $record.Model){Paint 'Router identity mismatch / Identidad no coincide' Yellow;return}
+    if(!(Test-NexusWiredGateway $r.Gateway)){Paint 'Ethernet required / Requiere Ethernet' Yellow;return}
+    if($record.Radio -notmatch '^radio[0-7]$' -or $record.Previous -notmatch '^(auto|[0-9]{1,3})$' -or $record.Changed -notin @('1','6','11')){throw 'Invalid rollback record'}
+    $actual=Get-NexusOpenWrtRadio $r.Target $record.Radio
+    if($actual.Band -ne '2g'){return}
+    if($actual.Channel -eq $record.Previous){Paint 'Original channel already active / Canal original activo';if(Confirm-Nexus 'Clear obsolete rollback record? / Borrar registro obsoleto?'){Remove-Item -LiteralPath (Get-NexusStateFile 'router-channel.json')};return}
+    if($actual.Channel -ne $record.Changed){Paint 'External configuration change detected / Cambio externo detectado' Yellow;return}
+    if(!(Confirm-Nexus 'Restore previous channel on your router? / Restaurar canal anterior de tu router?')){return}
+    $ok=Set-NexusOpenWrtChannel $r.Target $record.Radio $record.Changed $record.Previous
+    $actual=Get-NexusOpenWrtRadio $r.Target $record.Radio
+    if($ok -and $actual.Channel -eq $record.Previous){Remove-Item -LiteralPath (Get-NexusStateFile 'router-channel.json');Paint 'Restored and verified / Restaurado y verificado'}else{Paint 'Restore not verified / Restauracion no verificada' Yellow}
 }
 
 function Get-RainLine($width) {
@@ -1769,7 +1840,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 592 -or $script:lookup.Count -ne 592){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 593 -or $script:lookup.Count -ne 593){throw 'Catalog integrity error'}
     Start-NexusBoot
     while($true){
         $line=Read-Nexus
