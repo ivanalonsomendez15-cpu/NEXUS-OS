@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.4.1'
+$script:version='4.4.2'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -874,7 +874,7 @@ function Show-NexusLive($n=15){
             Paint ('{0,-9} {1,5}% [{2}{3}]' -f $p,$v,('#'*$bars),('.'*(20-$bars))) $color
         }
         Write-Host ('Sample / Muestra '+($i+1)+'/'+$n+' '+(Get-Date -Format HH:mm:ss))
-        if($i -lt $n-1){Start-Sleep -Milliseconds 900}
+        if($i -lt $n-1){Test-NexusHomeKey;Start-Sleep -Milliseconds 900}
     }
 }
 function Show-NexusBottleneck {
@@ -1357,7 +1357,7 @@ function Show-NexusPanel {
         $canvas.Invalidate()
     }.GetNewClosure())
     $form.KeyPreview=$true
-    $form.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::Escape){$sender.Close()}})
+    $form.Add_KeyDown({param($sender,$e)if($e.KeyCode -in @([Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::F12)){$sender.Close()}})
     try{$timer.Start();[void]$form.ShowDialog()}finally{
         $timer.Stop()
         if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue}
@@ -1604,6 +1604,7 @@ function Invoke-NexusSelfTest {
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        HomeSignal=(Test-NexusHomeRequest ([System.OperationCanceledException]::new('NEXUS_RETURN_HOME')))
         AiInput=((Get-NexusAiInputAction 'Hola') -eq 'message' -and (Get-NexusAiInputAction '') -eq 'empty' -and (Get-NexusAiInputAction '/setup') -eq 'setup' -and (Get-NexusAiInputAction '/exit') -eq 'exit')
         LikesRank=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@();Likes=@('A')})))[0].Id -eq 'A')
         FeedOrder=((@(Get-NexusRankedFeed @([pscustomobject]@{Id='A';Genre='Ciencia';Date='2026-01-01'},[pscustomobject]@{Id='B';Genre='Humor';Date='2026-02-01'}) ([pscustomobject]@{Personalize=$true;Genres=@('Ciencia')})))[0].Id -eq 'A')
@@ -1919,7 +1920,7 @@ function Show-NexusShorts {
     $next.Add_Click({if($ctx.Index -lt $ctx.Items.Count-1){$ctx.Index++; & $render}}.GetNewClosure())
     $close.Add_Click({$form.Close()}.GetNewClosure())
     $form.KeyPreview=$true
-    $form.Add_KeyDown({param($sender,$event)if($event.KeyCode -eq [Windows.Forms.Keys]::Escape){$form.Close()}}.GetNewClosure())
+    $form.Add_KeyDown({param($sender,$event)if($event.KeyCode -in @([Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::F12)){$form.Close()}}.GetNewClosure())
     & $render
     try{[void]$form.ShowDialog();$script:universeIndex=$ctx.Index}finally{$form.Dispose()}
 }
@@ -2194,7 +2195,7 @@ function Show-NexusAI {
     Clear-Host
     Paint '============================================================'
     Paint '                 N E X U S  //  A I'
-    Paint 'ENTER: ENVIAR | /setup: CONFIGURAR | /status: ESTADO'
+    Paint 'ENTER: ENVIAR | F12: INICIO | /setup: CONFIGURAR | /status: ESTADO'
     Paint '/clear: BORRAR CHAT | /exit: VOLVER A NEXUS'
     Paint 'IA local. Las respuestas pueden contener errores.'
     Paint '============================================================'
@@ -2211,7 +2212,7 @@ function Show-NexusAI {
         if($action -eq 'clear'){$script:aiHistory.Clear();Paint 'Conversacion borrada / Conversation cleared';continue}
         if($action -eq 'status'){Show-NexusAiStatus;continue}
         if($action -eq 'setup'){
-            try{Invoke-NexusAiSetup}catch{Paint ('Configuracion fallida: '+$_.Exception.Message) Yellow}
+            try{Invoke-NexusAiSetup}catch{if($script:homeRequested){throw};Paint ('Configuracion fallida: '+$_.Exception.Message) Yellow}
             Paint 'Sigues dentro del chat. Escribe /status o tu mensaje.' Gray
             continue
         }
@@ -2313,6 +2314,8 @@ function Edit-NexusLocalBook($id){
     $save.Dock='Bottom';$save.Height=48;$save.Text='Guardar borrador privado / Save private draft'
     $save.DialogResult=[Windows.Forms.DialogResult]::OK
     $form.Controls.Add($text);$form.Controls.Add($title);$form.Controls.Add($save)
+    $form.KeyPreview=$true
+    $form.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::F12){$e.Handled=$true;$e.SuppressKeyPress=$true;if([Windows.Forms.MessageBox]::Show('Volver al inicio sin guardar cambios?','NEXUS','YesNo') -eq 'Yes'){$form.DialogResult=[Windows.Forms.DialogResult]::Cancel;$form.Close()}}}.GetNewClosure())
     try{
         $result=$form.ShowDialog()
         if($result -eq [Windows.Forms.DialogResult]::OK){
@@ -2489,7 +2492,7 @@ function Show-NexusMissionControl {
         }catch{$ctx.Error='Telemetry error / Error de telemetria';$ctx.Next=(Get-Date).AddSeconds(5)}
         $canvas.Invalidate()
     }.GetNewClosure())
-    $f.KeyPreview=$true;$f.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::Escape){$sender.Close()}})
+    $f.KeyPreview=$true;$f.Add_KeyDown({param($sender,$e)if($e.KeyCode -in @([Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::F12)){$sender.Close()}})
     try{$timer.Start();[void]$f.ShowDialog()}finally{
         $timer.Stop()
         if($ctx.Job){Stop-Job $ctx.Job -ErrorAction SilentlyContinue;Remove-Job $ctx.Job -Force -ErrorAction SilentlyContinue}
@@ -2518,6 +2521,8 @@ function Show-NexusPalette {
     $list.Add_SelectedIndexChanged({if($list.SelectedIndex -ge 0){$r=$ctx.Matches[$list.SelectedIndex];$info.Text=$r.EN+[Environment]::NewLine+$r.ES}}.GetNewClosure())
     $list.Add_DoubleClick({if($list.SelectedIndex -ge 0){$ctx.Selected=$ctx.Matches[$list.SelectedIndex].Name;$f.Close()}}.GetNewClosure())
     & $refresh
+    $f.KeyPreview=$true
+    $f.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::F12){$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}}.GetNewClosure())
     try{[void]$f.ShowDialog()}finally{$f.Dispose()}
     if($ctx.Selected){Paint ('Selected / Elegido: '+$ctx.Selected);if(Confirm-Nexus 'Open selected command? / Abrir comando seleccionado?'){$script:queuedCommand=$ctx.Selected}}
 }
@@ -2603,7 +2608,7 @@ function Show-NexusFocus {
     while((Get-Date) -lt $end){
         $left=$end-(Get-Date)
         Write-Progress -Activity 'NEXUS FOCUS' -Status $left.ToString('mm\:ss') -PercentComplete ([math]::Max(0,[math]::Min(100,100*(1-$left.TotalMinutes/[int]$n))))
-        if((Console-Ready) -and [Console]::KeyAvailable){if([Console]::ReadKey($true).Key -eq 'Q'){Write-Progress -Activity 'NEXUS FOCUS' -Completed;return}}
+        if((Console-Ready) -and [Console]::KeyAvailable){$k=[Console]::ReadKey($true).Key;if($k -eq 'F12'){Write-Progress -Activity 'NEXUS FOCUS' -Completed;Request-NexusHome};if($k -eq 'Q'){Write-Progress -Activity 'NEXUS FOCUS' -Completed;return}}
         Start-Sleep -Milliseconds 250
     }
     Write-Progress -Activity 'NEXUS FOCUS' -Completed
@@ -2756,8 +2761,8 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         $btn.Add_Click({param($sender,$event)& $go ([string]$sender.Tag)}.GetNewClosure())
         $side.Controls.Add($btn);$ctx.Nav[$entry.Key]=$btn
     }
-    $exitBtn=& $makeButton 'VOLVER A TERMINAL' 184
-    $exitBtn.Add_Click({$f.Close()}.GetNewClosure());$side.Controls.Add($exitBtn)
+    $exitBtn=& $makeButton 'INICIO NEXUS (F12)' 184
+    $exitBtn.Add_Click({$ctx.Selected='';$f.Close()}.GetNewClosure());$side.Controls.Add($exitBtn)
     $choose={
         param($name)
         $ctx.Selected=[string]$name
@@ -3083,7 +3088,7 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         }
         if($ctx.Job -and [Windows.Forms.MessageBox]::Show('Detener la generacion y salir?','NEXUS','YesNo') -ne 'Yes'){$event.Cancel=$true;$ctx.Selected=''}
     }.GetNewClosure())
-    $f.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq [Windows.Forms.Keys]::Escape){$f.Close()}}.GetNewClosure())
+    $f.Add_KeyDown({param($sender,$e)if($e.KeyCode -in @([Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::F12)){$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}}.GetNewClosure())
     if(!$ctx.Pages.ContainsKey($initial)){$initial='home'}
     & $go $initial
     $footer.Text=('NEXUS '+$ver+' / '+$count+' COMMANDS / LOCAL WORKSPACE')
@@ -3110,6 +3115,62 @@ function Get-RainLine($width) {
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
     $builder.ToString()
 }
+
+# F12 is a navigation shortcut, not an instruction to abort a Windows repair.
+# Only interrupt Nexus-owned input and safe monitoring loops.
+function Test-NexusHomeRequest($record){
+    $e=$record
+    while($e){
+        if($e.Message -eq 'NEXUS_RETURN_HOME'){return $true}
+        $e=$e.InnerException
+    }
+    return $false
+}
+function Request-NexusHome {
+    $script:homeRequested=$true
+    $script:queuedCommand=''
+    throw [System.OperationCanceledException]::new('NEXUS_RETURN_HOME')
+}
+function Read-Host {
+    param([Parameter(Position=0)][string]$Prompt='')
+    # All Nexus prompts use plain input. Keep redirected hosts compatible.
+    $native=$false
+    try{$native=(-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected)}catch{}
+    if(!$native){return (Microsoft.PowerShell.Utility\Read-Host $Prompt)}
+    [Console]::Write($(if($Prompt){$Prompt+': '}else{''}))
+    $inputBuffer=New-Object Text.StringBuilder
+    while($true){
+        $key=[Console]::ReadKey($true)
+        if($key.Key -eq [ConsoleKey]::F12){
+            [Console]::WriteLine()
+            Request-NexusHome
+        }
+        if($key.Key -eq [ConsoleKey]::Enter){
+            [Console]::WriteLine()
+            return $inputBuffer.ToString()
+        }
+        if($key.Key -eq [ConsoleKey]::Backspace){
+            if($inputBuffer.Length -gt 0){
+                [void]$inputBuffer.Remove($inputBuffer.Length-1,1)
+                [Console]::Write("`b `b")
+            }
+            continue
+        }
+        if($key.KeyChar -ne [char]0 -and ![char]::IsControl($key.KeyChar)){
+            [void]$inputBuffer.Append($key.KeyChar)
+            [Console]::Write($key.KeyChar)
+        }
+    }
+}
+function Test-NexusHomeKey {
+    try{
+        if(![Console]::IsInputRedirected -and [Console]::KeyAvailable){
+            $k=[Console]::ReadKey($true)
+            if($k.Key -eq [ConsoleKey]::F12){Request-NexusHome}
+        }
+    }catch{if($script:homeRequested){throw}}
+}
+
 function Console-Ready {
     try { return (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and [Console]::WindowWidth -ge 35 -and [Console]::WindowHeight -ge 13) } catch {return $false}
 }
@@ -3183,7 +3244,7 @@ function Read-Nexus {
                 Update-NexusDashboard
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
-                Write-At 0 11 'F1 HELP | F2 AUTO | F5 MISSION | F6 AI | F7 SEARCH | F8 DESKTOP | F9 AI STUDIO' 'Gray'
+                Write-At 0 11 'F1 HELP | F2 AUTO | F5 MISSION | F6 AI | F8 DESKTOP | F9 AI STUDIO | F12 INICIO' 'Gray'
                 $promptRow=12
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
@@ -3211,6 +3272,7 @@ function Read-Nexus {
                     'F7' {return 'palette'}
                     'F8' {return 'desktop'}
                     'F9' {return 'aistudio'}
+                    'F12' {return ''}
                     'Tab' {
                         if($buffer -and $buffer -notmatch '\s'){
                             $suggest=@($script:catalog|Where-Object {$_.Name.StartsWith($buffer,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1)
@@ -3284,8 +3346,11 @@ try {
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
     if($script:catalog.Count -ne 659 -or $script:lookup.Count -ne 659){throw 'Catalog integrity error'}
     $script:queuedCommand=''
+    $script:homeRequested=$false
     Start-NexusBoot
     while($true){
+        $script:homeRequested=$false
+        try {
         if($script:queuedCommand){$line=$script:queuedCommand;$script:queuedCommand=''}else{$line=Read-Nexus}
         Stop-NexusDashboard
         if($null -eq $line){break}
@@ -3316,8 +3381,13 @@ try {
             elseif($name -eq 'lang'){if($argText -in @('es','en','both')){$script:language=$argText;Paint ('Language / Idioma: '+$script:language)}else{Paint 'lang es | en | both' Yellow}}
             elseif($name -eq 'calc'){Invoke-Calc $argText | Out-Host}
             else{& $e.Action | Out-Host}
-        }catch{Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
-        if(!$script:queuedCommand){Write-Host '';[void](Read-Host 'Enter to return / Pulsa Enter para volver')}
+        }catch{if($script:homeRequested){throw};Paint ('Unavailable / No disponible: '+$_.Exception.Message) Yellow}
+        if(!$script:queuedCommand -and !$script:homeRequested){Write-Host '';[void](Read-Host 'Enter o F12 para volver al inicio')}
+        }catch{
+            if(!$script:homeRequested){throw}
+        }finally{
+            if($script:homeRequested){$script:queuedCommand='';Stop-NexusDashboard;Clear-Host}
+        }
     }
 }finally{
     Stop-NexusDashboard
