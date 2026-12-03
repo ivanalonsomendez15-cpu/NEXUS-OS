@@ -134,7 +134,7 @@ Add-Command 'post' 'Write a private short text draft' 'Escribir borrador de text
 Add-Command 'read' 'Read local or shared text with page navigation' 'Leer texto local o compartido con paginas' 'Universe' { Show-NexusReader $argText }
 Add-Command 'bookopen' 'Export text and offer Windows Notepad reader' 'Exportar texto y ofrecer lector Bloc de notas' 'Universe' { Export-NexusBook $argText 'txt' }
 Add-Command 'bookpdf' 'Open print-ready local HTML for Windows Print to PDF' 'Abrir HTML local para imprimir a PDF en Windows' 'Universe' { Export-NexusBook $argText 'html' }
-Add-Command 'publish' 'Prepare a private submission file without uploading' 'Preparar solicitud privada sin subirla' 'Universe' { Save-NexusSubmission $argText }
+Add-Command 'publish' 'Submit local content directly to a compatible moderated server when enabled' 'Enviar contenido local directamente a revision si el servidor lo permite' 'Universe' { Send-NexusNativePublication $argText }
 Add-Command 'like' 'Toggle local like for current publication' 'Alternar me gusta local de publicacion actual' 'Universe' { Set-NexusUniverseReaction 'Likes' }
 Add-Command 'save' 'Toggle local favorite for current publication' 'Alternar favorito local de publicacion actual' 'Universe' { Set-NexusUniverseReaction 'Saved' }
 Add-Command 'saved' 'List locally saved shared publications' 'Listar publicaciones compartidas guardadas localmente' 'Universe' { $p=Get-NexusUniversePrefs;Show-NexusCatalogTable @(Get-NexusGlobalCatalog|Where-Object {$_.Id -in $p.Saved}) }
@@ -3253,12 +3253,13 @@ function Show-NexusUploadCenter {
     foreach($k in @('Short / texto','Libro / texto largo')){[void]$kind.Items.Add($k)};$kind.SelectedIndex=0;$options.Controls.Add($kind)
     $body=New-Object Windows.Forms.TextBox;$body.Dock='Fill';$body.Multiline=$true;$body.ScrollBars='Vertical';$body.MaxLength=200000;$root.Controls.Add($body,0,7)
     $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.Dock='Fill';$root.Controls.Add($actions,0,8)
-    $save=New-Object Windows.Forms.Button;$save.Width=190;$save.Height=40;$save.Text='GUARDAR EN MI FEED';$actions.Controls.Add($save)
-    $clear=New-Object Windows.Forms.Button;$clear.Width=140;$clear.Height=40;$clear.Text='QUITAR ARCHIVO';$actions.Controls.Add($clear)
-    $back=New-Object Windows.Forms.Button;$back.Width=140;$back.Height=40;$back.Text='INICIO (F12)';$actions.Controls.Add($back)
+    $save=New-Object Windows.Forms.Button;$save.Width=170;$save.Height=40;$save.Text='GUARDAR EN MI FEED';$actions.Controls.Add($save)
+    $pub=New-Object Windows.Forms.Button;$pub.Width=140;$pub.Height=40;$pub.Text='ENVIAR A REVISION';$pub.Enabled=$false;$actions.Controls.Add($pub)
+    $clear=New-Object Windows.Forms.Button;$clear.Width=100;$clear.Height=40;$clear.Text='QUITAR ARCHIVO';$actions.Controls.Add($clear)
+    $back=New-Object Windows.Forms.Button;$back.Width=115;$back.Height=40;$back.Text='INICIO (F12)';$actions.Controls.Add($back)
     $status=New-Object Windows.Forms.Label;$status.Dock='Fill';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB';$root.Controls.Add($status,0,9)
     foreach($t in @($title,$body)){$t.BackColor=[Drawing.Color]::FromArgb(10,32,18);$t.ForeColor=[Drawing.Color]::White}
-    $ctx=[pscustomobject]@{File='';Busy=$false;Cancel=$false}
+    $ctx=[pscustomobject]@{File='';Busy=$false;Cancel=$false;LastId=''}
     $importFn=(Get-Command Import-NexusMedia -CommandType Function).ScriptBlock
     $limitFn=(Get-Command Get-NexusAssetLimit -CommandType Function).ScriptBlock
     $choose.Add_Click({
@@ -3278,6 +3279,7 @@ function Show-NexusUploadCenter {
     }.GetNewClosure())
     $clear.Add_Click({$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.';$status.Text='MP4: 5 GB | PDF: 100 MB | TXT: 800 KB'}.GetNewClosure())
     $back.Add_Click({if($ctx.Busy){$ctx.Cancel=$true}else{$f.Close()}}.GetNewClosure())
+    $pub.Add_Click({if(!$ctx.Busy -and $ctx.LastId){$f.Tag='publish '+$ctx.LastId;$f.Close()}}.GetNewClosure())
     $save.Add_Click({
         if($ctx.Busy){return}
         if(!$title.Text.Trim()){$status.Text='Escribe un titulo.';return}
@@ -3293,6 +3295,7 @@ function Show-NexusUploadCenter {
             }.GetNewClosure()
             $k=if($kind.SelectedIndex -eq 0){'short'}else{'book'}
             $p=& $importFn $ctx.File $title.Text.Trim() ([string]$genre.SelectedItem) $body.Text $k $progress
+            $ctx.LastId=$p.Id;$pub.Enabled=$true
             $status.Text='GUARDADO LOCALMENTE: '+$p.Id+' (no publicado globalmente)'
             $body.Clear();$title.Clear();$ctx.File='';$fileInfo.Text='Sin archivo: escribe texto directamente.'
         }catch{$status.Text='No guardado: '+$_.Exception.Message}finally{
@@ -3301,7 +3304,7 @@ function Show-NexusUploadCenter {
     }.GetNewClosure())
     $f.KeyPreview=$true;$f.Add_KeyDown({param($sender,$event)if($event.KeyCode -eq [Windows.Forms.Keys]::F12){$event.Handled=$true;if($ctx.Busy){$ctx.Cancel=$true}else{$f.Close()}}}.GetNewClosure())
     $f.Add_FormClosing({param($sender,$event)if($ctx.Busy){$ctx.Cancel=$true;$event.Cancel=$true}}.GetNewClosure())
-    try{[void]$f.ShowDialog()}finally{$f.Dispose()}
+    try{[void]$f.ShowDialog();if($f.Tag){$script:queuedCommand=[string]$f.Tag}}finally{$f.Dispose()}
 }
 function Open-NexusMedia($id){
     if(!$id){$id=Read-Host 'ID M... del archivo privado'}
@@ -3335,6 +3338,81 @@ function Test-NexusMediaCopy {
         $h=Copy-NexusMedia $source $dest $bytes.Length $null
         return ((Test-NexusMediaHeader $source '.pdf') -and !(Test-NexusMediaHeader $source '.mp4') -and $h -eq (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -and (Get-Item -LiteralPath $dest).Length -eq $bytes.Length)
     }finally{Remove-Item -LiteralPath $root -Recurse -Force}
+}
+
+
+function Send-NexusNativePublication($id){
+    if(!$id){$id=Read-Host 'ID de borrador (B...) o archivo (M...)'}
+    $file=$null
+    if($id -match '^M[a-f0-9]{32}$'){
+        $p=Get-NexusMediaItems|Where-Object Id -eq $id|Select-Object -First 1
+        if($p){$file=$p.Path}
+    }elseif($id -match '^B[a-f0-9]{32}$'){$p=Get-NexusBookItem $id}
+    if(!$p){Paint 'Publicacion privada no encontrada' Yellow;return}
+    $base=Get-NexusCommunityUrl
+    if(!$base){$base='https://nexus-universe.onrender.com'}
+    try{
+        $cap=Invoke-RestMethod -Uri ($base+'/api/native/capabilities') -TimeoutSec 15 -MaximumRedirection 0 -ErrorAction Stop
+    }catch{Paint 'Servidor sin API de publicacion activa. Tu contenido sigue guardado localmente.' Yellow;return}
+    if($cap.service -ne 'nexus-universe' -or $cap.schema -ne 1 -or $cap.uploads -ne $true -or $cap.moderation -ne $true){
+        Paint 'Publicacion global desactivada. No se ha enviado nada.' Yellow;return
+    }
+    Paint ('Destino HTTPS: '+$base)
+    if(!(Confirm-Nexus 'Enviar contenido original o autorizado a revision humana? No incluyas datos personales, rostros ni voces ajenos sin permiso.')){return}
+    $alias=Read-Host 'Alias de tu cuenta Nexus'
+    if($alias -notmatch '^[A-Za-z0-9_-]{3,24}$'){return}
+    $secure=Microsoft.PowerShell.Utility\Read-Host 'Contrasena de cuenta Nexus' -AsSecureString
+    $ptr=[IntPtr]::Zero;$token='';$fs=$null;$headers=@{}
+    try{
+        $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        $pw=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+        $credentials=@{alias=$alias;password=$pw}|ConvertTo-Json -Compress
+        try{
+            $auth=Invoke-RestMethod -Uri ($base+'/api/native/login') -Method Post -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($credentials)) -MaximumRedirection 0 -TimeoutSec 20 -ErrorAction Stop
+        }finally{$pw=$null;$credentials=$null;[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$ptr=[IntPtr]::Zero;$secure.Dispose()}
+        $token=[string]$auth.token
+        if($token -notmatch '^[A-Za-z0-9_-]{43}$'){throw 'Respuesta de autenticacion invalida'}
+        $headers=@{Authorization=('Bearer '+$token)}
+        $meta=@{title=$p.Title;body=[string]$p.Body;genre=$p.Genre;kind=$p.Kind;original=$true}
+        if(!$file){
+            $result=Invoke-RestMethod -Uri ($base+'/api/native/posts') -Method Post -Headers $headers -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Depth 3 -Compress))) -MaximumRedirection 0 -TimeoutSec 30 -ErrorAction Stop
+        }else{
+            $limit=[long]$cap.limits.($p.Kind)
+            if($p.Bytes -gt $limit -or $cap.chunk -ne 4194304){throw 'Servidor no admite este archivo o protocolo'}
+            $fs=[IO.File]::Open($file,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try{$digest=[BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+            if($fs.Length -ne $p.Bytes -or $digest -ne $p.SHA256){throw 'El archivo local ha cambiado'}
+            $meta.size=[long]$p.Bytes;$meta.sha256=$digest
+            $up=Invoke-RestMethod -Uri ($base+'/api/native/uploads') -Method Post -Headers $headers -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes(($meta|ConvertTo-Json -Depth 3 -Compress))) -MaximumRedirection 0 -TimeoutSec 30 -ErrorAction Stop
+            $uid=[string]$up.id;$offset=[long]$up.offset
+            if($uid -notmatch '^[a-f0-9]{32}$' -or $offset -lt 0 -or $offset -gt $fs.Length){throw 'Respuesta de subida invalida'}
+            $fs.Position=$offset
+            while($offset -lt $fs.Length){
+                Test-NexusHomeKey
+                $buf=New-Object byte[] ([int][math]::Min(4194304,$fs.Length-$offset))
+                $read=0
+                while($read -lt $buf.Length){$n=$fs.Read($buf,$read,$buf.Length-$read);if($n -le 0){throw 'Lectura incompleta'};$read+=$n}
+                $h=@{Authorization=$headers.Authorization;'X-Offset'=[string]$offset}
+                $ack=Invoke-RestMethod -Uri ($base+'/api/native/uploads/'+$uid) -Method Put -Headers $h -ContentType 'application/octet-stream' -Body $buf -MaximumRedirection 0 -TimeoutSec 90 -ErrorAction Stop
+                if([long]$ack.offset -ne ($offset+$read)){throw 'Confirmacion de bloque invalida'}
+                $offset=[long]$ack.offset
+                Write-Progress -Activity 'NEXUS / SUBIDA A REVISION' -Status ([math]::Round($offset/1000000,1).ToString()+' MB') -PercentComplete (100*$offset/$fs.Length)
+            }
+            $result=Invoke-RestMethod -Uri ($base+'/api/native/uploads/'+$uid+'/complete') -Method Post -Headers $headers -MaximumRedirection 0 -TimeoutSec 240 -ErrorAction Stop
+        }
+        if($result.status -ne 'pending' -or !$result.id){throw 'No se ha confirmado el envio'}
+        Paint ('ENVIADO A REVISION: #'+$result.id+' | No es publico hasta aprobacion.')
+    }catch{
+        if($script:homeRequested){throw}
+        Paint 'Envio no confirmado. El original local se conserva. Repite publish para reanudar si existe una subida pendiente.' Yellow
+    }finally{
+        Write-Progress -Activity 'NEXUS / SUBIDA A REVISION' -Completed
+        if($fs){$fs.Dispose()}
+        if($ptr -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)}
+        if($token){try{[void](Invoke-RestMethod -Uri ($base+'/api/native/logout') -Method Post -Headers $headers -MaximumRedirection 0 -TimeoutSec 5 -ErrorAction Stop)}catch{}}
+        $token='';$headers=@{}
+    }
 }
 
 function Get-RainLine($width) {
