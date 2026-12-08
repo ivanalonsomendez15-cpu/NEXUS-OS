@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.5'
+$script:version='4.6.6'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -187,7 +187,8 @@ Add-Command 'medialibrary' 'List private local PDF and MP4 assets' 'Listar archi
 Add-Command 'mediaopen' 'Open selected private media in Windows reader or player' 'Abrir archivo privado en lector o reproductor Windows' 'Universe' { Open-NexusMedia $argText }
 Add-Command 'mediacheck' 'Verify stored private file SHA256 integrity' 'Verificar integridad SHA256 de archivo privado' 'Universe' { Test-NexusMediaIntegrity $argText }
 Add-Command 'ivanguys' 'Open the official IVANGUYS games studio (F10)' 'Abrir la web oficial de videojuegos IVANGUYS (F10)' 'Core' { Open-NexusExternal 'ivanguys' }
-Add-Command 'youtube' 'Open the IVANGUYS YouTube channel (F11)' 'Abrir el canal de YouTube de IVANGUYS (F11)' 'Core' { Open-NexusExternal 'youtube' }
+Add-Command 'youtube' 'Open the IVANGUYS YouTube channel (Ctrl+Y)' 'Abrir el canal de YouTube de IVANGUYS (Ctrl+Y)' 'Core' { Open-NexusExternal 'youtube' }
+Add-Command 'capabilities' 'Open the full project presentation (Ctrl+P)' 'Abrir la presentacion completa de NEXUS (Ctrl+P)' 'Core' { Show-NexusCapabilities }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1624,7 +1625,7 @@ function Test-NexusPublicationFlow {
 }
 
 function Invoke-NexusSelfTest {
-    $expected=664
+    $expected=665
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1635,6 +1636,7 @@ function Invoke-NexusSelfTest {
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
         ExternalLinks=($script:lookup.ContainsKey('ivanguys') -and $script:lookup.ContainsKey('youtube') -and (Get-NexusExternalUrl 'ivanguys') -eq 'https://ivanalonsomendez15-cpu.github.io/ivanguys-web/studio/' -and (Get-NexusExternalUrl 'youtube') -eq 'https://www.youtube.com/@ivanguys_gamer')
+        Presentation=($script:lookup.ContainsKey('capabilities') -and (Get-NexusCapabilitiesText).Contains([string]$expected) -and (Get-NexusCapabilitiesCatalog).Contains('capabilities') -and (Get-NexusPresentationShortcut 'Y' $true $false $false) -eq 'youtube' -and (Get-NexusPresentationShortcut 'P' $true $false $false) -eq 'capabilities' -and !(Get-NexusPresentationShortcut 'F11' $false $false $false) -and !(Get-NexusPresentationShortcut 'Y' $false $false $false))
         PublicationFlow=(Test-NexusPublicationFlow)
         MediaCopy=(Test-NexusMediaCopy)
         MediaLimits=((Get-NexusAssetLimit '.mp4') -eq [long]5000000000 -and (Get-NexusAssetLimit '.pdf') -eq [long]100000000 -and (Get-NexusAssetLimit '.exe') -eq 0)
@@ -2857,7 +2859,8 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
     $externalState=[pscustomobject]@{Last=''}
     $externalTest=[bool]$Test
     $gamesButton=& $makeButton 'IVANGUYS (F10)' 184
-    $youtubeButton=& $makeButton 'YOUTUBE (F11)' 184
+    $youtubeButton=& $makeButton 'YOUTUBE (Ctrl+Y)' 184
+    $presentationButton=& $makeButton 'CAPACIDADES (Ctrl+P)' 184
     $gamesButton.Tag=Get-NexusExternalUrl 'ivanguys'
     $youtubeButton.Tag=Get-NexusExternalUrl 'youtube'
     $openExternal={
@@ -2871,7 +2874,11 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
     }.GetNewClosure()
     $gamesButton.Add_Click($openExternal)
     $youtubeButton.Add_Click($openExternal)
-    $side.Controls.Add($gamesButton);$side.Controls.Add($youtubeButton)
+    $side.Controls.Add($gamesButton);$side.Controls.Add($youtubeButton);$side.Controls.Add($presentationButton)
+    $presentationState=[pscustomobject]@{Opened=$false}
+    $presentationFn=(Get-Command Show-NexusCapabilities -CommandType Function).ScriptBlock
+    $presentationButton.Add_Click({$presentationState.Opened=$true;if(!$externalTest){& $presentationFn}}.GetNewClosure())
+    $shortcutFn=(Get-Command Get-NexusPresentationShortcut -CommandType Function).ScriptBlock
     $exitBtn=& $makeButton 'INICIO NEXUS (F12)' 184
     $exitBtn.Add_Click({$ctx.Selected='';$f.Close()}.GetNewClosure());$side.Controls.Add($exitBtn)
     $choose={
@@ -3206,9 +3213,10 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
     }.GetNewClosure())
     $f.Add_KeyDown({
         param($sender,$e)
+        $shortcut=& $shortcutFn $e.KeyCode $e.Control $e.Shift $e.Alt
+        if($shortcut){$e.Handled=$true;$e.SuppressKeyPress=$true;if($shortcut -eq 'youtube'){$youtubeButton.PerformClick()}else{$presentationButton.PerformClick()};return}
         switch($e.KeyCode){
             'F10' {$e.Handled=$true;$e.SuppressKeyPress=$true;$gamesButton.PerformClick()}
-            'F11' {$e.Handled=$true;$e.SuppressKeyPress=$true;$youtubeButton.PerformClick()}
             'Escape' {$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}
             'F12' {$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}
         }
@@ -3226,8 +3234,10 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
             if($externalState.Last -ne (Get-NexusExternalUrl 'ivanguys')){throw 'IVANGUYS button failed'}
             $youtubeButton.PerformClick()
             if($externalState.Last -ne (Get-NexusExternalUrl 'youtube')){throw 'YouTube button failed'}
+            $presentationButton.PerformClick()
+            if(!$presentationState.Opened){throw 'Presentation button failed'}
             $f.Hide()
-            Write-Host '[OK] Infinity workspace constructed: six pages, full catalog, both external link buttons verified without browser launch'
+            Write-Host '[OK] Infinity workspace constructed: six pages, full catalog, external links and presentation button verified'
         }else{
             $timer.Start();[void]$f.ShowDialog()
             $script:aiHistory.Clear();foreach($m in $ctx.Chat){$script:aiHistory.Add($m)}
@@ -3722,6 +3732,167 @@ function Show-NexusCloudMine {
 }
 
 
+
+function Get-NexusPresentationShortcut($key,[bool]$control,[bool]$shift,[bool]$alt){
+    if(!$control -or $shift -or $alt){return ''}
+    switch([string]$key){
+        'Y'{return 'youtube'}
+        'P'{return 'capabilities'}
+        default{return ''}
+    }
+}
+function Get-NexusCapabilitiesText {
+    $count=$script:catalog.Count
+    $fields=@($script:catalog|Where-Object {$_.Class}).Count
+    $actions=$count-$fields
+    $intro=@'
+1. ¿DE QUÉ ES CAPAZ NEXUS OS? (RESUMEN)
+Una plataforma informática para Windows con {COUNT} comandos y 6 aplicaciones gráficas: inteligencia artificial local, publicaciones en Internet, diagnóstico, reparación y optimización de ordenadores, análisis de Wi-Fi, monitorización y creación de contenido.
+
+2. ¿POR QUÉ QUIERO ENSEÑÁROSLO?
+Quiero demostrar que nuestra edad no es un impedimento para desarrollar grandes proyectos tecnológicos. Mi objetivo ha sido reunir numerosas herramientas informáticas en una única plataforma, utilizando la inteligencia artificial como ayuda para su desarrollo.
+
+No quiero limitarme a utilizar la tecnología que otros crean. Quiero ser uno de los que la crean.
+
+3. TODAS LAS CAPACIDADES DE NEXUS OS
+{COUNT} comandos registrados | 6 aplicaciones gráficas
+{FIELDS} consultas técnicas específicas | {ACTIONS} otros comandos
+
+INTELIGENCIA ARTIFICIAL
+• Conversaciones con IA, procesamiento local mediante Ollama y funcionamiento sin Internet tras instalar el modelo.
+• Respuestas sin pagar por consulta, resolución de preguntas, generación de textos, historias, capítulos y borradores de libros de varios capítulos.
+• Análisis de datos informáticos y explicación del rendimiento del ordenador.
+• Interfaz gráfica, respuesta progresiva, cancelación, historial durante la sesión y exportación de conversaciones.
+• Selección de modelos, instalación guiada del motor y descarga de modelos.
+
+RED SOCIAL MUNDIAL
+• Registro mediante invitación e inicio de sesión.
+• Envío de publicaciones de texto corto, texto largo, TXT, PDF y MP4 a revisión.
+• Base de datos mundial, almacenamiento online y lectura de publicaciones aprobadas desde distintos ordenadores.
+• Feed mundial, shorts verticales 9:16 y navegación entre publicaciones.
+• Búsqueda por fecha, identificador, título, autor y género; identificadores únicos.
+• Me gusta y favoritos locales, recomendaciones personalizadas, clasificación por géneros, orden cronológico y preferencias.
+• Moderación, aprobación y rechazo de contenido, consulta de estado, confirmación de recepción y verificación de visibilidad pública de textos aprobados.
+• Denuncias guardadas localmente; importación local de vídeos de hasta 5 GB; PDF hasta 100 MB y TXT hasta 800 KB.
+• Archivos online hasta 25 MB; comprobación SHA-256 de archivos locales.
+• La lectura de textos aprobados está disponible; la apertura de PDF/MP4 remotos no está verificada. Las publicaciones requieren revisión.
+
+CREACIÓN Y LECTURA DE LIBROS
+• Escritura de libros, editor gráfico, creación de capítulos y generación mediante IA.
+• Biblioteca privada, catálogo compartido, lectura por páginas, marcadores, recuperación de borradores.
+• Exportación de textos, impresión a PDF, clasificación por géneros, búsqueda y preparación de publicaciones.
+
+DIAGNÓSTICO INFORMÁTICO
+• Diagnóstico general y avanzado, análisis de componentes, posibles anomalías, comparación con mediciones anteriores.
+• Análisis de errores, fallos recientes y estabilidad; generación de informes.
+• Información de procesador, GPU, RAM, discos duros y SSD, placa base, BIOS, USB, periféricos, monitores, sonido, impresoras, controladores, servicios, procesos, temperaturas y sensores disponibles.
+
+RENDIMIENTO Y VIDEOJUEGOS
+• Monitorización de CPU, RAM, GPU, almacenamiento y tráfico de red; gráficas de rendimiento.
+• Pruebas de cálculo de CPU, presión de recursos, posibles cuellos de botella y recomendaciones para videojuegos.
+• FPS y tiempos de fotogramas mediante archivos de mediciones reales.
+• Consumo, frecuencias, memoria y temperatura de GPU NVIDIA compatibles.
+• Lectura y escritura de discos, comparación antes/después, captura y exportación de telemetría CSV.
+• Optimización y restauración de planes de energía, supervisión de umbrales, revisión del inicio y limpieza reversible de temporales.
+
+REDES WI-FI E INTERNET
+• Detección de redes cercanas, intensidad de señal, latencia, pérdidas, estabilidad, descarga y congestión de canales.
+• Recomendación de canales, mediciones de cobertura por habitaciones y mapa de muestras.
+• Diagnóstico de conexión, posibles conflictos IP, adaptadores y controladores Wi-Fi.
+• IPv4, IPv6, MAC propias, puertas de enlace, DNS, comparación DNS, DHCP, renovación DHCP y limpieza de caché DNS.
+• Puertos y conexiones locales TCP/UDP, tablas de rutas, rastreo de rutas, tráfico, errores y descartes de paquetes, velocidad de enlace e informes.
+
+ADMINISTRACIÓN DE ROUTERS
+• Puerta de enlace, administración autorizada, diagnóstico de conectividad, recomendaciones de ubicación y optimización.
+• Análisis de canales, cambio autorizado y restauración de canales OpenWrt compatibles.
+• Vecinos de red, firmware, recursos, DNS, evaluación de latencia para QoS, copia de determinados ajustes y reinicio autorizado de OpenWrt compatible.
+
+SEGURIDAD INFORMÁTICA
+• Protecciones de Windows, cortafuegos, conexiones activas y procesos asociados.
+• Actualizaciones pendientes, dispositivos con errores, integridad SHA-256.
+• Diagnóstico remoto autorizado, asistencia remota consentida, eventos críticos, controladores y servicios.
+
+REPARACIÓN DE WINDOWS
+• Diagnóstico previo, reparación SFC, comprobación y reparación DISM.
+• Reparaciones dirigidas de conectividad, restauración de ajustes compatibles.
+• Copia, restauración y gestión de temporales recuperables; eliminación definitiva con confirmación.
+• Restauración de ajustes energéticos Wi-Fi y otros cambios compatibles de NEXUS.
+
+CONSULTAS TÉCNICAS AVANZADAS
+El catálogo de abajo incluye las {FIELDS} consultas específicas, con cada área y propiedad individual.
+
+INTERFAZ Y PERSONALIZACIÓN
+• Estética Matrix, lluvia animada, escritorio Infinity, panel de rendimiento, estudio de IA, estudio de libros, explorador, buscador gráfico de comandos y notas.
+• Temas verde, cian y ámbar; sonido opcional; velocidad configurable; ayuda bilingüe; historial.
+• Atajos: F10 IVANGUYS Studio, Ctrl+Y YouTube, Ctrl+P presentación, F12 inicio.
+• Comprobación de versiones, auditoría de catálogo y pruebas internas.
+
+OTRAS HERRAMIENTAS
+• Calculadora, cronómetro, temporizador de concentración, calendario, números aleatorios, moneda y dados virtuales.
+• UUID, números binarios y hexadecimales, ASCII, paleta de colores, fecha, hora, zonas horarias y estadísticas de utilización.
+
+IMPORTANTE
+NEXUS funciona sobre Windows: no es un sistema operativo independiente. Las consultas y ajustes dependen de hardware y permisos. Los cambios requieren consentimiento. La IA requiere el modelo instalado; las publicaciones online dependen de conexión, cuenta y moderación.
+'@
+    return $intro.Replace('{COUNT}',[string]$count).Replace('{FIELDS}',[string]$fields).Replace('{ACTIONS}',[string]$actions)
+}
+function Get-NexusCapabilitiesCatalog {
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add(('CATÁLOGO COMPLETO DE '+$script:catalog.Count+' COMANDOS'))
+    foreach($group in ($script:catalog|Group-Object Category|Sort-Object Name)){
+        $lines.Add('')
+        $lines.Add(($group.Name.ToUpperInvariant()+' — '+$group.Count+' comandos'))
+        foreach($entry in $group.Group){$lines.Add(('{0,-16} {1}' -f $entry.Name,$entry.ES))}
+    }
+    return ($lines -join [Environment]::NewLine)
+}
+function Show-NexusCapabilities([switch]$Test){
+    $presentation=Get-NexusCapabilitiesText
+    $catalogText=Get-NexusCapabilitiesCatalog
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    $f=New-Object Windows.Forms.Form
+    $f.Text='NEXUS MATRIX OS V'+$script:version+' // PRESENTACIÓN'
+    $f.ClientSize=New-Object Drawing.Size(1050,740)
+    $f.MinimumSize=New-Object Drawing.Size(680,480)
+    $f.StartPosition='CenterScreen';$f.KeyPreview=$true
+    $f.BackColor=[Drawing.Color]::FromArgb(7,18,13);$f.ForeColor=[Drawing.Color]::PaleGreen
+    $font=New-Object Drawing.Font('Segoe UI',12)
+    $titleFont=New-Object Drawing.Font('Segoe UI',21,[Drawing.FontStyle]::Bold)
+    $f.Font=$font
+    $root=New-Object Windows.Forms.TableLayoutPanel
+    $root.Dock='Fill';$root.ColumnCount=1;$root.RowCount=3;$root.Padding=New-Object Windows.Forms.Padding(16)
+    [void]$root.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Percent,100))
+    [void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Absolute,65))
+    [void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Percent,100))
+    [void]$root.RowStyles.Add([Windows.Forms.RowStyle]::new([Windows.Forms.SizeType]::Absolute,48))
+    $f.Controls.Add($root)
+    $heading=New-Object Windows.Forms.Label
+    $heading.Dock='Fill';$heading.Font=$titleFont;$heading.Text='NEXUS  //  CAPACIDADES  //  V'+$script:version
+    $root.Controls.Add($heading,0,0)
+    $tabs=New-Object Windows.Forms.TabControl;$tabs.Dock='Fill'
+    $root.Controls.Add($tabs,0,1)
+    foreach($section in @(@{Name='PRESENTACIÓN COMPLETA';Text=$presentation},@{Name=('TODOS LOS '+$script:catalog.Count+' COMANDOS');Text=$catalogText})){
+        $page=New-Object Windows.Forms.TabPage;$page.Text=$section.Name
+        $reader=New-Object Windows.Forms.RichTextBox;$reader.Dock='Fill';$reader.ReadOnly=$true;$reader.DetectUrls=$false
+        $reader.BackColor=[Drawing.Color]::FromArgb(10,27,19);$reader.ForeColor=[Drawing.Color]::FromArgb(220,244,229)
+        $reader.Font=$font;$reader.BorderStyle='None';$reader.WordWrap=$true;$reader.ScrollBars='Vertical';$reader.Text=$section.Text
+        $reader.SelectionStart=0;$reader.SelectionLength=0
+        $page.Controls.Add($reader);$tabs.TabPages.Add($page)
+    }
+    $close=New-Object Windows.Forms.Button;$close.Dock='Fill';$close.Text='VOLVER (F12 / ESC)';$close.FlatStyle='Flat';$root.Controls.Add($close,0,2)
+    $close.Add_Click({$f.Close()}.GetNewClosure())
+    $f.Add_KeyDown({param($sender,$e)if($e.KeyCode -in @([Windows.Forms.Keys]::F12,[Windows.Forms.Keys]::Escape)){$e.Handled=$true;$e.SuppressKeyPress=$true;$f.Close()}}.GetNewClosure())
+    try{
+        if($Test){
+            $f.Show();[Windows.Forms.Application]::DoEvents()
+            if($tabs.TabCount -ne 2 -or $tabs.TabPages[0].Controls[0].Text -ne $presentation -or $tabs.TabPages[1].Controls[0].Text -ne $catalogText){throw 'Presentation view content mismatch'}
+            $tabs.SelectedIndex=1;[Windows.Forms.Application]::DoEvents()
+            $close.PerformClick()
+            Write-Host '[PASS] Full presentation and command catalog constructed and navigated'
+        }else{[void]$f.ShowDialog()}
+    }finally{$f.Dispose();$font.Dispose();$titleFont.Dispose()}
+}
+
 function Get-NexusExternalUrl($site){
     switch($site){
         'ivanguys'{return 'https://ivanalonsomendez15-cpu.github.io/ivanguys-web/studio/'}
@@ -3870,11 +4041,11 @@ function Read-Nexus {
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
                 Write-At 0 11 'F1 HELP | F2 AUTO | F5 MISSION | F6 AI | F8 DESKTOP | F9 AI STUDIO' 'Gray'
-                Write-At 0 12 'F10 IVANGUYS | F11 YOUTUBE | F12 INICIO' $script:tone
+                Write-At 0 12 'F10 IVANGUYS | Ctrl+Y YOUTUBE | Ctrl+P CAPACIDADES | F12 INICIO' $script:tone
                 $promptRow=13
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
-                Write-At 0 7 'F10 IVANGUYS | F11 YOUTUBE | F12 INICIO' 'Gray'
+                Write-At 0 7 'F10 IVANGUYS | Ctrl+Y YOUTUBE | Ctrl+P CAPACIDADES | F12 INICIO' 'Gray'
                 Write-At 0 8 ('=' * $w) 'DarkGreen'
                 $promptRow=9
             }
@@ -3885,6 +4056,8 @@ function Read-Nexus {
             for($y=$promptRow+1;$y -lt [Math]::Min($h-1,$promptRow+16);$y++){Write-At 0 $y $rainRows[($y-$promptRow-1)%8] 'DarkGreen'}
             while([Console]::KeyAvailable){
                 $k=[Console]::ReadKey($true)
+                $shortcut=Get-NexusPresentationShortcut $k.Key ([bool]($k.Modifiers -band [ConsoleModifiers]::Control)) ([bool]($k.Modifiers -band [ConsoleModifiers]::Shift)) ([bool]($k.Modifiers -band [ConsoleModifiers]::Alt))
+                if($shortcut){return $shortcut}
                 switch($k.Key){
                     'Enter' {return $buffer}
                     'Backspace' {if($buffer.Length){$buffer=$buffer.Substring(0,$buffer.Length-1)}}
@@ -3899,7 +4072,6 @@ function Read-Nexus {
                     'F8' {return 'desktop'}
                     'F9' {return 'aistudio'}
                     'F10' {return 'ivanguys'}
-                    'F11' {return 'youtube'}
                     'F12' {return ''}
                     'Tab' {
                         if($buffer -and $buffer -notmatch '\s'){
@@ -3970,7 +4142,7 @@ if($env:NEXUS_MODE -eq '--cloudtest'){
     return
 }
 if($env:NEXUS_MODE -eq '--selftest'){Invoke-NexusSelfTest;return}
-if($env:NEXUS_MODE -eq '--uitest'){Show-NexusDesktop 'home' -Test;Show-NexusUploadCenter -Test;return}
+if($env:NEXUS_MODE -eq '--uitest'){Show-NexusDesktop 'home' -Test;Show-NexusUploadCenter -Test;Show-NexusCapabilities -Test;return}
 $oldFg=$Host.UI.RawUI.ForegroundColor
 $oldBg=$Host.UI.RawUI.BackgroundColor
 $oldTitle=$Host.UI.RawUI.WindowTitle
@@ -3978,7 +4150,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 664 -or $script:lookup.Count -ne 664){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 665 -or $script:lookup.Count -ne 665){throw 'Catalog integrity error'}
     $script:queuedCommand=''
     $script:homeRequested=$false
     Start-NexusBoot
