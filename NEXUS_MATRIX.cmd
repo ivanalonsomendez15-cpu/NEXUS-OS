@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.7'
+$script:version='4.6.8'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -189,6 +189,7 @@ Add-Command 'mediacheck' 'Verify stored private file SHA256 integrity' 'Verifica
 Add-Command 'ivanguys' 'Open the official IVANGUYS games studio (F10)' 'Abrir la web oficial de videojuegos IVANGUYS (F10)' 'Core' { Open-NexusExternal 'ivanguys' }
 Add-Command 'youtube' 'Open the IVANGUYS YouTube channel (Ctrl+Y)' 'Abrir el canal de YouTube de IVANGUYS (Ctrl+Y)' 'Core' { Open-NexusExternal 'youtube' }
 Add-Command 'capabilities' 'Open the full project presentation (Ctrl+P)' 'Abrir la presentacion completa de NEXUS (Ctrl+P)' 'Core' { Show-NexusCapabilities }
+Add-Command 'overclock' 'Inspect hardware tuning support and open official UEFI settings with consent' 'Centro de overclock: compatibilidad, mediciones y acceso UEFI autorizado' 'Performance' { Show-NexusOverclock }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1625,7 +1626,7 @@ function Test-NexusPublicationFlow {
 }
 
 function Invoke-NexusSelfTest {
-    $expected=665
+    $expected=666
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1637,6 +1638,7 @@ function Invoke-NexusSelfTest {
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
         ExternalLinks=($script:lookup.ContainsKey('ivanguys') -and $script:lookup.ContainsKey('youtube') -and (Get-NexusExternalUrl 'ivanguys') -eq 'https://ivanalonsomendez15-cpu.github.io/ivanguys-web/studio/' -and (Get-NexusExternalUrl 'youtube') -eq 'https://www.youtube.com/@ivanguys_gamer')
         Presentation=($script:lookup.ContainsKey('capabilities') -and (Get-NexusCapabilitiesText).Contains([string]$expected) -and (Get-NexusCapabilitiesCatalog).Contains('capabilities') -and (Get-NexusPresentationShortcut 'Y' $true $false $false) -eq 'youtube' -and (Get-NexusPresentationShortcut 'P' $true $false $false) -eq 'capabilities' -and !(Get-NexusPresentationShortcut 'F11' $false $false $false) -and !(Get-NexusPresentationShortcut 'Y' $false $false $false))
+        Overclock=($script:lookup.ContainsKey('overclock') -and (Get-NexusOverclockAssessment 'Intel Core i5-12400F' 'B760M DS3H DDR4').CPU.StartsWith('NO:') -and (Get-NexusOverclockAssessment 'Intel Core i5-12400F' 'B760M DS3H DDR4').Memory.StartsWith('XMP DDR4') -and (Get-NexusOverclockAssessment 'Intel Core i7-14700K' 'Z790').CPU.StartsWith('POSIBLE:') -and (Get-NexusOverclockAssessment 'AMD Ryzen' 'B650').CPU.StartsWith('NO VERIFICADO:'))
         PublicationFlow=(Test-NexusPublicationFlow)
         MediaCopy=(Test-NexusMediaCopy)
         MediaLimits=((Get-NexusAssetLimit '.mp4') -eq [long]5000000000 -and (Get-NexusAssetLimit '.pdf') -eq [long]100000000 -and (Get-NexusAssetLimit '.exe') -eq 0)
@@ -3733,6 +3735,85 @@ function Show-NexusCloudMine {
 
 
 
+
+function Get-NexusOverclockAssessment([string]$processor,[string]$board){
+    $intel=$processor -match '(?i)\bIntel\b'
+    $unlocked=$processor -match '(?i)\b(?:i[3579]-\d{4,5}(?:K|KF|KS|X|XE)|(?:Ultra\s+[579]\s+)\d{3}K[F]?)\b'
+    $bSeries=$board -match '(?i)\bB[67]\d{2}\b'
+    $zSeries=$board -match '(?i)\bZ[678]\d{2}\b'
+    if($intel -and $bSeries){$cpuStatus='NO: chipset B de Intel; no overclock convencional de CPU.'}
+    elseif($intel -and $processor -match '(?i)\bi[3579]-\d{4,5}[A-Z]*\b' -and !$unlocked){$cpuStatus='NO: procesador Intel sin multiplicador desbloqueado.'}
+    elseif($intel -and $unlocked -and $zSeries){$cpuStatus='POSIBLE: CPU y chipset parecen compatibles; confirmar modelo y firmware con el fabricante.'}
+    else{$cpuStatus='NO VERIFICADO: consultar documentación exacta del equipo.'}
+    $memoryStatus='NO VERIFICADO: depende de placa, módulos y firmware.'
+    if($board -match '(?i)\bB760M\s+DS3H(?:\s+AX)?\s+DDR4\b'){$memoryStatus='XMP DDR4 compatible según especificación Gigabyte; confirmar perfil del kit en UEFI.'}
+    return [pscustomobject]@{CPU=$cpuStatus;Memory=$memoryStatus}
+}
+function Get-NexusOverclockInventory {
+    $processors=@(Get-CimInstance Win32_Processor)
+    $boards=@(Get-CimInstance Win32_BaseBoard)
+    $bios=Get-CimInstance Win32_BIOS|Select-Object -First 1
+    $ram=@(Get-CimInstance Win32_PhysicalMemory)
+    $gpus=@(Get-CimInstance Win32_VideoController)
+    $firmware='Desconocido'
+    try{$kind=(Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name PEFirmwareType -ErrorAction Stop).PEFirmwareType
+        if($kind -eq 2){$firmware='UEFI'}elseif($kind -eq 1){$firmware='BIOS heredada'}
+    }catch{}
+    $assessment=Get-NexusOverclockAssessment (($processors|ForEach-Object Name)-join ' / ') (($boards|ForEach-Object Product)-join ' / ')
+    [pscustomobject]@{Processors=$processors;Boards=$boards;Bios=$bios;RAM=$ram;GPUs=$gpus;Firmware=$firmware;Assessment=$assessment}
+}
+function Show-NexusOverclock {
+    while($true){
+        Clear-Host
+        Paint 'NEXUS // OVERCLOCK CONTROL CENTER'
+        $i=Get-NexusOverclockInventory
+        $i.Processors|Select-Object Name,CurrentClockSpeed,MaxClockSpeed|Format-Table -AutoSize|Out-Host
+        $i.Boards|Select-Object Manufacturer,Product,Version|Format-Table -AutoSize|Out-Host
+        $i.Bios|Select-Object Manufacturer,SMBIOSBIOSVersion|Format-Table -AutoSize|Out-Host
+        $i.RAM|Select-Object DeviceLocator,Manufacturer,PartNumber,Speed,ConfiguredClockSpeed|Format-Table -AutoSize|Out-Host
+        $i.GPUs|Select-Object Name,DriverVersion|Format-Table -AutoSize|Out-Host
+        Paint ('Firmware: '+$i.Firmware)
+        Paint ('CPU OC: '+$i.Assessment.CPU) Gray
+        Paint ('RAM OC: '+$i.Assessment.Memory) Gray
+        Paint 'Las velocidades CIM son valores notificados, no mediciones instantáneas de todos los núcleos.' Gray
+        Paint 'No se escriben voltajes, multiplicadores ni firmware automáticamente.' Yellow
+        Paint '1. Telemetría GPU NVIDIA (si es compatible)'
+        Paint '2. Benchmark breve de CPU (carga de cálculo)'
+        Paint '3. Guía de ajuste y recuperación'
+        Paint '4. Reiniciar y entrar en UEFI'
+        Paint '5. Actualizar inventario'
+        Paint 'Enter / Q / F12. Volver'
+        $choice=Read-Host 'Opción'
+        switch($choice){
+            '1'{Show-NexusGpuDetails;[void](Read-Host 'Enter para regresar')}
+            '2'{if(Confirm-Nexus 'Ejecutar prueba breve de CPU? No es una prueba completa de estabilidad.'){Invoke-NexusBench;[void](Read-Host 'Enter para regresar')}}
+            '3'{
+                Paint 'GUÍA DE OVERCLOCK Y RECUPERACIÓN'
+                Write-Host '1. Guarda una copia de tus archivos y la clave de recuperación de cifrado si existe. Fotografía tus ajustes UEFI originales.'
+                Write-Host '2. Comprueba el manual de tu placa, la compatibilidad del procesador y el kit de memoria. No desactives protecciones térmicas.'
+                Write-Host '3. Si la placa y el kit lo admiten, selecciona el perfil XMP oficial del fabricante. No aumentes voltajes manualmente.'
+                Write-Host '4. Guarda, arranca Windows y compara las frecuencias y el rendimiento. Usa las pruebas de memoria y estabilidad recomendadas por el fabricante.'
+                Write-Host '5. Si hay errores, temperaturas anormales o reinicios, restaura el ajuste previo. Si no arranca, sigue el procedimiento Clear CMOS del manual exacto de tu placa, con el equipo apagado y desconectado.'
+                Write-Host 'El overclock puede causar inestabilidad, pérdida de datos o afectar a la garantía. No uses ajustes de otro modelo.'
+                [void](Read-Host 'Enter para regresar')
+            }
+            '4'{
+                if($i.Firmware -ne 'UEFI'){Paint 'Arranque UEFI no confirmado. Usa el acceso manual indicado por el fabricante.' Yellow;[void](Read-Host 'Enter');continue}
+                if(!(Test-NexusAdmin)){Paint 'Abre CMD como administrador para esta opción.' Yellow;[void](Read-Host 'Enter');continue}
+                Paint 'Guarda y cierra todos los trabajos antes de continuar. El ordenador se reiniciará.' Yellow
+                if((Read-Host 'Escribe REINICIAR para entrar en UEFI') -ceq 'REINICIAR'){
+                    $shutdown=Join-Path $env:SystemRoot 'System32\shutdown.exe'
+                    & $shutdown /r /fw /t 0
+                    if($LASTEXITCODE -ne 0){Paint ('Windows rechazó la solicitud: '+$LASTEXITCODE) Yellow;[void](Read-Host 'Enter')}
+                    else{return}
+                }
+            }
+            '5'{continue}
+            default{return}
+        }
+    }
+}
+
 function Get-NexusPresentationShortcut($key,[bool]$control,[bool]$shift,[bool]$alt){
     if(!$control -or $shift -or $alt){return ''}
     switch([string]$key){
@@ -3789,6 +3870,7 @@ RENDIMIENTO Y VIDEOJUEGOS
 • Consumo, frecuencias, memoria y temperatura de GPU NVIDIA compatibles.
 • Lectura y escritura de discos, comparación antes/después, captura y exportación de telemetría CSV.
 • Optimización y restauración de planes de energía, supervisión de umbrales, revisión del inicio y limpieza reversible de temporales.
+• Centro de overclock: inventario de BIOS, CPU, placa, RAM y GPU; evaluación de compatibilidad, guía XMP, telemetría y benchmark, acceso UEFI con confirmación. Sin escritura directa de voltajes o firmware.
 
 REDES WI-FI E INTERNET
 • Detección de redes cercanas, intensidad de señal, latencia, pérdidas, estabilidad, descarga y congestión de canales.
@@ -4145,7 +4227,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 665 -or $script:lookup.Count -ne 665){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 666 -or $script:lookup.Count -ne 666){throw 'Catalog integrity error'}
     $script:queuedCommand=''
     $script:homeRequested=$false
     Start-NexusBoot
