@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.6'
+$script:version='4.6.7'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -3749,12 +3749,7 @@ function Get-NexusCapabilitiesText {
 1. ¿DE QUÉ ES CAPAZ NEXUS OS? (RESUMEN)
 Una plataforma informática para Windows con {COUNT} comandos y 6 aplicaciones gráficas: inteligencia artificial local, publicaciones en Internet, diagnóstico, reparación y optimización de ordenadores, análisis de Wi-Fi, monitorización y creación de contenido.
 
-2. ¿POR QUÉ QUIERO ENSEÑÁROSLO?
-Quiero demostrar que nuestra edad no es un impedimento para desarrollar grandes proyectos tecnológicos. Mi objetivo ha sido reunir numerosas herramientas informáticas en una única plataforma, utilizando la inteligencia artificial como ayuda para su desarrollo.
-
-No quiero limitarme a utilizar la tecnología que otros crean. Quiero ser uno de los que la crean.
-
-3. TODAS LAS CAPACIDADES DE NEXUS OS
+2. TODAS LAS CAPACIDADES DE NEXUS OS
 {COUNT} comandos registrados | 6 aplicaciones gráficas
 {FIELDS} consultas técnicas específicas | {ACTIONS} otros comandos
 
