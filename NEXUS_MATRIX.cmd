@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $script:catalog=New-Object 'System.Collections.Generic.List[object]'
 $script:lookup=@{}
 $script:tone='Green'
-$script:version='4.6.4'
+$script:version='4.6.5'
 $script:delay=60
 $script:history=New-Object 'System.Collections.Generic.List[string]'
 $script:rainChars='00110101010110100101ABCDEF'
@@ -186,6 +186,8 @@ Add-Command 'workspace' 'Open local private notes workspace' 'Abrir espacio de n
 Add-Command 'medialibrary' 'List private local PDF and MP4 assets' 'Listar archivos PDF y MP4 privados locales' 'Universe' { Show-NexusMediaLibrary }
 Add-Command 'mediaopen' 'Open selected private media in Windows reader or player' 'Abrir archivo privado en lector o reproductor Windows' 'Universe' { Open-NexusMedia $argText }
 Add-Command 'mediacheck' 'Verify stored private file SHA256 integrity' 'Verificar integridad SHA256 de archivo privado' 'Universe' { Test-NexusMediaIntegrity $argText }
+Add-Command 'ivanguys' 'Open the official IVANGUYS games studio (F10)' 'Abrir la web oficial de videojuegos IVANGUYS (F10)' 'Core' { Open-NexusExternal 'ivanguys' }
+Add-Command 'youtube' 'Open the IVANGUYS YouTube channel (F11)' 'Abrir el canal de YouTube de IVANGUYS (F11)' 'Core' { Open-NexusExternal 'youtube' }
 Add-Command 'check' 'Inspect network adapters and gateways' 'Revisar adaptadores y puertas de enlace' 'Core' { Get-NetIPConfiguration | Select-Object InterfaceAlias,IPv4Address,IPv4DefaultGateway | Format-List; Get-NetAdapter | Format-Table Name,Status,LinkSpeed }
 Add-Command 'wifi' 'Show current Wi-Fi connection' 'Mostrar conexion Wi-Fi actual' 'Core' { netsh wlan show interfaces }
 Add-Command 'scan' 'List visible Wi-Fi networks' 'Listar redes Wi-Fi visibles' 'Core' { netsh wlan show networks }
@@ -1622,7 +1624,7 @@ function Test-NexusPublicationFlow {
 }
 
 function Invoke-NexusSelfTest {
-    $expected=662
+    $expected=664
     $checks=[ordered]@{
         Catalog=($script:catalog.Count -eq $expected)
         Unique=($script:lookup.Count -eq $expected)
@@ -1632,6 +1634,7 @@ function Invoke-NexusSelfTest {
         Core=(($script:lookup.ContainsKey('auto')) -and ($script:lookup.ContainsKey('panel')) -and ($script:lookup.ContainsKey('universe')))
         Reader=(@(Get-NexusReaderPages ('a'*2401) 1200).Count -eq 3)
         Mission=($script:lookup.ContainsKey('mission') -and $script:lookup.ContainsKey('bookforge'))
+        ExternalLinks=($script:lookup.ContainsKey('ivanguys') -and $script:lookup.ContainsKey('youtube') -and (Get-NexusExternalUrl 'ivanguys') -eq 'https://ivanalonsomendez15-cpu.github.io/ivanguys-web/studio/' -and (Get-NexusExternalUrl 'youtube') -eq 'https://www.youtube.com/@ivanguys_gamer')
         PublicationFlow=(Test-NexusPublicationFlow)
         MediaCopy=(Test-NexusMediaCopy)
         MediaLimits=((Get-NexusAssetLimit '.mp4') -eq [long]5000000000 -and (Get-NexusAssetLimit '.pdf') -eq [long]100000000 -and (Get-NexusAssetLimit '.exe') -eq 0)
@@ -2849,6 +2852,26 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         $btn.Add_Click({param($sender,$event)& $go ([string]$sender.Tag)}.GetNewClosure())
         $side.Controls.Add($btn);$ctx.Nav[$entry.Key]=$btn
     }
+    # Branded external links: use fixed destinations and the default browser.
+    # In UI tests only, record the destination without launching a browser.
+    $externalState=[pscustomobject]@{Last=''}
+    $externalTest=[bool]$Test
+    $gamesButton=& $makeButton 'IVANGUYS (F10)' 184
+    $youtubeButton=& $makeButton 'YOUTUBE (F11)' 184
+    $gamesButton.Tag=Get-NexusExternalUrl 'ivanguys'
+    $youtubeButton.Tag=Get-NexusExternalUrl 'youtube'
+    $openExternal={
+        param($sender,$event)
+        $destination=[string]$sender.Tag
+        $externalState.Last=$destination
+        if(!$externalTest){
+            try{Start-Process -FilePath $destination -ErrorAction Stop}
+            catch{[void][Windows.Forms.MessageBox]::Show('No se pudo abrir el navegador.','NEXUS')}
+        }
+    }.GetNewClosure()
+    $gamesButton.Add_Click($openExternal)
+    $youtubeButton.Add_Click($openExternal)
+    $side.Controls.Add($gamesButton);$side.Controls.Add($youtubeButton)
     $exitBtn=& $makeButton 'INICIO NEXUS (F12)' 184
     $exitBtn.Add_Click({$ctx.Selected='';$f.Close()}.GetNewClosure());$side.Controls.Add($exitBtn)
     $choose={
@@ -3181,7 +3204,15 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
         }
         if($ctx.Job -and [Windows.Forms.MessageBox]::Show('Detener la generacion y salir?','NEXUS','YesNo') -ne 'Yes'){$event.Cancel=$true;$ctx.Selected=''}
     }.GetNewClosure())
-    $f.Add_KeyDown({param($sender,$e)if($e.KeyCode -in @([Windows.Forms.Keys]::Escape,[Windows.Forms.Keys]::F12)){$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}}.GetNewClosure())
+    $f.Add_KeyDown({
+        param($sender,$e)
+        switch($e.KeyCode){
+            'F10' {$e.Handled=$true;$e.SuppressKeyPress=$true;$gamesButton.PerformClick()}
+            'F11' {$e.Handled=$true;$e.SuppressKeyPress=$true;$youtubeButton.PerformClick()}
+            'Escape' {$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}
+            'F12' {$e.Handled=$true;$e.SuppressKeyPress=$true;$ctx.Selected='';$f.Close()}
+        }
+    }.GetNewClosure())
     if(!$ctx.Pages.ContainsKey($initial)){$initial='home'}
     & $go $initial
     $footer.Text=('NEXUS '+$ver+' / '+$count+' COMMANDS / LOCAL WORKSPACE')
@@ -3190,7 +3221,13 @@ function Show-NexusDesktop($initial='home',[switch]$Test){
             $f.CreateControl()
             foreach($p in $ctx.Pages.Values){$p.CreateControl();$p.PerformLayout()}
             if($ctx.Pages.Count -ne 6 -or $ctx.Nav.Count -ne 6 -or $toolState.Matches.Count -ne $count){throw 'Workspace UI construction failed'}
-            Write-Host '[OK] Infinity workspace constructed: six pages, full catalog'
+            $f.Show();[Windows.Forms.Application]::DoEvents()
+            $gamesButton.PerformClick()
+            if($externalState.Last -ne (Get-NexusExternalUrl 'ivanguys')){throw 'IVANGUYS button failed'}
+            $youtubeButton.PerformClick()
+            if($externalState.Last -ne (Get-NexusExternalUrl 'youtube')){throw 'YouTube button failed'}
+            $f.Hide()
+            Write-Host '[OK] Infinity workspace constructed: six pages, full catalog, both external link buttons verified without browser launch'
         }else{
             $timer.Start();[void]$f.ShowDialog()
             $script:aiHistory.Clear();foreach($m in $ctx.Chat){$script:aiHistory.Add($m)}
@@ -3684,6 +3721,20 @@ function Show-NexusCloudMine {
     }catch{Paint 'No se pudo consultar la cuenta' Yellow}
 }
 
+
+function Get-NexusExternalUrl($site){
+    switch($site){
+        'ivanguys'{return 'https://ivanalonsomendez15-cpu.github.io/ivanguys-web/studio/'}
+        'youtube'{return 'https://www.youtube.com/@ivanguys_gamer'}
+        default{throw 'Acceso externo no reconocido'}
+    }
+}
+function Open-NexusExternal($site){
+    $url=Get-NexusExternalUrl $site
+    Start-Process -FilePath $url -ErrorAction Stop
+    Paint ('Abriendo en tu navegador: '+$url)
+}
+
 function Get-RainLine($width) {
     $builder=New-Object System.Text.StringBuilder
     for($i=0;$i -lt $width;$i++){if($script:rng.Next(5) -eq 0){[void]$builder.Append(' ')}else{[void]$builder.Append($script:rainChars[$script:rng.Next($script:rainChars.Length)])}}
@@ -3818,11 +3869,12 @@ function Read-Nexus {
                 Update-NexusDashboard
                 Show-NexusDashboardLines
                 Write-At 0 10 ('=' * $w) 'DarkGreen'
-                Write-At 0 11 'F1 HELP | F2 AUTO | F5 MISSION | F6 AI | F8 DESKTOP | F9 AI STUDIO | F12 INICIO' 'Gray'
-                $promptRow=12
+                Write-At 0 11 'F1 HELP | F2 AUTO | F5 MISSION | F6 AI | F8 DESKTOP | F9 AI STUDIO' 'Gray'
+                Write-At 0 12 'F10 IVANGUYS | F11 YOUTUBE | F12 INICIO' $script:tone
+                $promptRow=13
             }else{
                 Write-At 0 6 '     [OK] DIAGNOSTICS   [OK] COMMAND ENGINE   [OK] RAIN' $script:tone
-                Write-At 0 7 '     help | auto | wdoctor | live | matrix | stats | exit' 'Gray'
+                Write-At 0 7 'F10 IVANGUYS | F11 YOUTUBE | F12 INICIO' 'Gray'
                 Write-At 0 8 ('=' * $w) 'DarkGreen'
                 $promptRow=9
             }
@@ -3846,6 +3898,8 @@ function Read-Nexus {
                     'F7' {return 'palette'}
                     'F8' {return 'desktop'}
                     'F9' {return 'aistudio'}
+                    'F10' {return 'ivanguys'}
+                    'F11' {return 'youtube'}
                     'F12' {return ''}
                     'Tab' {
                         if($buffer -and $buffer -notmatch '\s'){
@@ -3924,7 +3978,7 @@ try {
     $Host.UI.RawUI.BackgroundColor='Black'
     $Host.UI.RawUI.ForegroundColor=$script:tone
     $Host.UI.RawUI.WindowTitle='NEXUS MATRIX OS '+$script:version+' | '+$script:catalog.Count+' COMMANDS'
-    if($script:catalog.Count -ne 662 -or $script:lookup.Count -ne 662){throw 'Catalog integrity error'}
+    if($script:catalog.Count -ne 664 -or $script:lookup.Count -ne 664){throw 'Catalog integrity error'}
     $script:queuedCommand=''
     $script:homeRequested=$false
     Start-NexusBoot
